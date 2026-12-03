@@ -1,8 +1,8 @@
 // Jabu service worker: app shell offline. Network first (fresh on every deploy), cache as fallback.
 // The API is never cached here; the page keeps its own copy of the data and a write queue.
-const CACHE = "jabu-v4";
-const SHELL = ["/", "/static/app.css", "/static/app.js", "/static/vendor/uPlot.iife.min.js",
-  "/static/vendor/uPlot.min.css", "/static/vendor/inter-var-latin.woff2", "/static/icons/icon.svg", "/static/icons/berries.svg", "/manifest.webmanifest"];
+const CACHE = "jabu-v5";
+const SHELL = ["/", "/static/app.css", "/static/app.js",
+  "/static/vendor/inter-var-latin.woff2", "/static/icons/icon.svg", "/manifest.webmanifest"];
 
 self.addEventListener("install", (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL.map((u) => new Request(u, { credentials: "same-origin" })))).catch(() => {}));

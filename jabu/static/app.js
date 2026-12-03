@@ -1,12 +1,18 @@
 /* Jabu front end: one file, no build step. State lives in memory + localStorage; writes go
-   through a queue so logging works offline and syncs when the server is reachable again. */
+   through a queue so logging works offline and syncs when the server is reachable again.
+   Layout follows the "Jabu" design (Today · Trends · + · Sites); charts are hand-drawn SVG. */
 "use strict";
 
 // ---------- constants ----------
 const DOSES = [2.5, 5, 7.5, 10, 12.5, 15];
-const SITES = ["Abdomen L", "Abdomen R", "Thigh L", "Thigh R", "Arm L", "Arm R"];
-const EFFECTS = ["Nausea", "Constipation", "Diarrhea", "Heartburn", "Burps", "Fatigue", "Headache",
+const COMPOUNDS = ["Tirzepatide", "Semaglutide", "Retatrutide"];
+// Front view: "your right" is drawn on the left, like a mirror held by someone facing you.
+const SITES = ["Right arm", "Left arm", "Right abdomen", "Left abdomen", "Right thigh", "Left thigh"];
+const OLD_SITES = { "Abdomen L": "Left abdomen", "Abdomen R": "Right abdomen", "Thigh L": "Left thigh",
+  "Thigh R": "Right thigh", "Arm L": "Left arm", "Arm R": "Right arm" };
+const EFFECTS = ["Nausea", "Low appetite", "Fatigue", "Reflux", "Constipation", "Diarrhea", "Burps", "Headache",
                  "Food noise", "Site reaction", "Vomiting"];
+const SEV = ["", "mild", "moderate", "strong"];
 const FEEL = ["Rough", "Meh", "Okay", "Good", "Great"];
 const ENERGY = ["Drained", "Low", "Normal", "Good", "High"];
 const APPETITE = ["None", "Low", "Some", "Normal", "Hungry"];
@@ -14,28 +20,32 @@ const APPETITE = ["None", "Low", "Some", "Normal", "Hungry"];
 const PK = { half: 120, tmax: 24, F: 0.8 };
 const DAY = 864e5;
 const LS = { cache: "jabu.cache.v1", queue: "jabu.queue.v1" };
+const C = { card: "#1C1320", line: "#2F2434", text: "#F2ECF3", dim: "#A896AD", pri: "#E3C6E8", acc: "#B88CC0",
+  green: "#8FD3AC", orange: "#F2A766", blue: "#7CC4E8", heat: ["#2A1E2E", "#4A3550", "#6E5175", "#E3C6E8"] };
 
 const I = {
-  today: '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1.2" fill="currentColor"/>',
-  progress: '<path d="M3 3v18h18"/><path d="m7 15 4-4 3 3 6-6"/>',
-  history: '<path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l3 2"/>',
-  settings: '<path d="M4 6h9M17 6h3M4 12h3M11 12h9M4 18h11M19 18h1"/><circle cx="15" cy="6" r="2"/><circle cx="9" cy="12" r="2"/><circle cx="17" cy="18" r="2"/>',
+  today: '<circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="2.5"/>',
+  trends: '<path d="M3 17l5-5 4 3 8-8"/><path d="M15 7h5v5"/>',
+  sites: '<path d="M12 3v3M12 18v3M3 12h3M18 12h3"/><circle cx="12" cy="12" r="6"/>',
+  more: '<circle cx="5" cy="12" r="1.3"/><circle cx="12" cy="12" r="1.3"/><circle cx="19" cy="12" r="1.3"/>',
   plus: '<path d="M12 5v14M5 12h14"/>',
   shot: '<path d="m18 2 4 4M17 7l3-3M19 9 8.7 19.3a2.4 2.4 0 0 1-3.4 0l-.6-.6a2.4 2.4 0 0 1 0-3.4L15 5"/><path d="m9 11 4 4M5 19l-3 3M14 4l6 6"/>',
   weight: '<rect x="3" y="3" width="18" height="18" rx="5"/><path d="M8 9.5a5 5 0 0 1 8 0"/><path d="m12 11 1.5-2.5"/>',
   checkin: '<circle cx="12" cy="12" r="9"/><path d="M8.5 14.5s1.3 1.8 3.5 1.8 3.5-1.8 3.5-1.8"/><path d="M9 9.5h.01M15 9.5h.01"/>',
+  history: '<path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l3 2"/>',
+  settings: '<path d="M4 6h9M17 6h3M4 12h3M11 12h9M4 18h11M19 18h1"/><circle cx="15" cy="6" r="2"/><circle cx="9" cy="12" r="2"/><circle cx="17" cy="18" r="2"/>',
   close: '<path d="M6 6l12 12M18 6 6 18"/>',
 };
 const icon = (k) => `<svg class="ni" viewBox="0 0 24 24" aria-hidden="true">${I[k]}</svg>`;
+const LOGO = `<svg width="28" height="28" viewBox="0 0 28 28" aria-hidden="true"><circle cx="14" cy="15" r="11" fill="#8A4592"/><ellipse cx="10" cy="11" rx="3" ry="2" fill="#fff" opacity=".35"/><path d="M11 4.5l3 2 3-2" fill="none" stroke="#8FD3AC" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
 
 // ---------- state ----------
 let S = { user: "", settings: {}, entries: [] };
 let queue = [];
 let signedOut = false;
 let route = "today";
-let range = "3m";
+let range = "all";
 let histKind = "all";
-const charts = [];
 
 function loadLocal() {
   try { S = JSON.parse(localStorage.getItem(LS.cache)) || S; } catch {}
@@ -60,9 +70,12 @@ function localISO(d) { // 2026-12-02T08:30:00-05:00
 const inputDT = (d) => localISO(d).slice(0, 16);
 const t = (e) => new Date(e.at).getTime();
 const dayKey = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
-const fmtDay = (d) => d.toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" });
-const fmtShort = (d) => d.toLocaleDateString(undefined, { month: "short", day: "numeric" });
-const fmtTime = (d) => d.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
+const dayStart = (ms) => { const d = new Date(ms); d.setHours(0, 0, 0, 0); return d.getTime(); };
+const addDays = (ms, n) => { const d = new Date(ms); d.setDate(d.getDate() + n); return d.getTime(); };
+const wd = (ms) => new Date(ms).toLocaleDateString(undefined, { weekday: "short" });
+const fmtDay = (d) => new Date(d).toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" });
+const fmtShort = (d) => new Date(d).toLocaleDateString(undefined, { month: "short", day: "numeric" });
+const fmtTime = (d) => new Date(d).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
 const kg = () => settings().unit === "kg";
 const toUnit = (lb) => (kg() ? lb / 2.20462 : lb);
 const fromUnit = (v) => (kg() ? v * 2.20462 : v);
@@ -70,11 +83,8 @@ const w1 = (lb) => (lb == null ? "–" : toUnit(lb).toFixed(1));
 const unit = () => (kg() ? "kg" : "lb");
 const mg = (d) => `${+d} mg`;
 const sign = (v, digits = 1) => (v > 0 ? "+" : v < 0 ? "−" : "") + Math.abs(v).toFixed(digits);
-function relDays(ms) {
-  const a = new Date(); a.setHours(0, 0, 0, 0);
-  const b = new Date(ms); b.setHours(0, 0, 0, 0);
-  return Math.round((b - a) / DAY);
-}
+const relDays = (ms) => Math.round((dayStart(ms) - dayStart(Date.now())) / DAY);
+const daysAgo = (ms) => Math.round((dayStart(Date.now()) - dayStart(ms)) / DAY);
 function toast(msg) {
   const el = document.createElement("div");
   el.className = "toast"; el.textContent = msg;
@@ -85,6 +95,13 @@ const byKind = (k) => S.entries.filter((e) => e.kind === k).sort((a, b) => t(a) 
 const shots = () => byKind("shot");
 const weights = () => byKind("weight");
 const checkins = () => byKind("checkin");
+const siteOf = (s) => OLD_SITES[s?.data?.site] || s?.data?.site || null;
+const sevOf = (c, fx) => (c.data.severity && c.data.severity[fx]) || 1; // older check-ins: presence = mild
+function daySeverity(list) { // strongest side effect on a set of check-ins: 0..3
+  let m = 0;
+  for (const c of list) for (const fx of c.data.side_effects || []) m = Math.max(m, sevOf(c, fx));
+  return m;
+}
 
 // ---------- pharmacokinetics (estimate) ----------
 const ke = Math.LN2 / PK.half;
@@ -113,64 +130,77 @@ function shotStatus() {
   const due = t(last) + settings().interval * DAY;
   return { last, due, days: relDays(due) };
 }
-// Sites in the rotation (Settings → Injection sites); all six when none are picked.
-const rotation = () => { const on = settings().sites; return Array.isArray(on) && on.length ? SITES.filter((s) => on.includes(s)) : SITES; };
-function nextSite() {
-  const sh = shots(), sites = rotation();
-  const lastUse = Object.fromEntries(sites.map((s) => [s, -1]));
-  sh.forEach((s, i) => { if (s.data.site in lastUse) lastUse[s.data.site] = i; });
-  const lastSite = sh.length ? sh[sh.length - 1].data.site : null;
-  // the site used least recently (never-used first, in list order), never the one used last time
-  const pool = sites.length > 1 ? sites.filter((s) => s !== lastSite) : sites;
-  return [...pool].sort((a, b) => lastUse[a] - lastUse[b])[0];
+// Dose for a shot at `ms`: the planned step once its date arrives, else the current dose.
+function doseAt(ms) {
+  const st = settings(), last = shots().pop();
+  if (st.plan_dose && st.plan_date && ms >= new Date(st.plan_date + "T00:00").getTime()) return +st.plan_dose;
+  return last ? +last.data.dose_mg : 2.5;
 }
-// Week of treatment, counting the week of the start date (or first shot) as week 1.
+// Future shots on schedule from the last one, up to `until`.
+function plannedShots(until) {
+  const ss = shotStatus(), out = [];
+  if (!ss) return out;
+  for (let at = Math.max(ss.due, Date.now()); at <= until; at += settings().interval * DAY)
+    out.push({ at: new Date(at).toISOString(), data: { dose_mg: doseAt(at) }, planned: true });
+  return out;
+}
+const rotation = () => {
+  const on = (settings().sites || []).map((s) => OLD_SITES[s] || s);
+  return on.length ? SITES.filter((s) => on.includes(s)) : SITES;
+};
+function siteDays() { // site -> ms of last use (or null)
+  const m = Object.fromEntries(SITES.map((s) => [s, null]));
+  for (const s of shots()) { const k = siteOf(s); if (k in m) m[k] = t(s); }
+  return m;
+}
+function nextSite() {
+  const sh = shots(), sites = rotation(), used = siteDays();
+  const lastSite = sh.length ? siteOf(sh[sh.length - 1]) : null;
+  // the site used longest ago (never-used first, in body order), never the one used last time
+  const pool = sites.length > 1 ? sites.filter((s) => s !== lastSite) : sites;
+  return [...pool].sort((a, b) => (used[a] ?? -Infinity) - (used[b] ?? -Infinity))[0];
+}
+function siteState(ms) {
+  if (ms == null) return { k: "ready", label: "Ready", color: C.green };
+  const d = daysAgo(ms);
+  if (d <= 7) return { k: "soon", label: "Too soon", color: C.orange };
+  if (d <= 21) return { k: "rest", label: "Resting", color: C.acc };
+  return { k: "ready", label: "Ready", color: C.green };
+}
 function treatmentWeek() {
   const st = settings(), first = shots()[0];
   const start = st.start_date ? new Date(st.start_date + "T00:00").getTime() : first ? t(first) : null;
   if (start == null) return null;
-  const a = new Date(start); a.setHours(0, 0, 0, 0);
-  return Math.max(1, Math.floor((Date.now() - a) / (7 * DAY)) + 1);
+  return Math.max(1, Math.floor((Date.now() - dayStart(start)) / (7 * DAY)) + 1);
 }
 function weightStats() {
   const ws = weights(), st = settings();
   if (!ws.length) return null;
   const first = ws[0], last = ws[ws.length - 1];
   const start = +st.start_weight || +first.data.weight;
+  const startAt = st.start_date ? new Date(st.start_date + "T00:00").getTime() : t(first);
   const cur = +last.data.weight;
-  const lost = start - cur;
-  const startMs = st.start_date ? new Date(st.start_date + "T00:00").getTime() : (shots()[0] ? t(shots()[0]) : t(first));
-  const weeks = Math.max((t(last) - startMs) / (7 * DAY), 0);
-  const recent = slope(ws.filter((e) => t(e) >= t(last) - 28 * DAY)); // lb/week, last 4 weeks
-  const bmi = st.height_in ? (703 * cur) / (st.height_in * st.height_in) : null;
-  const prev = ws.length > 1 ? +ws[ws.length - 2].data.weight : null;
-  return { start, cur, lost, pct: (lost / start) * 100, weeks, perWeek: weeks >= 1 ? lost / weeks : null,
-           recent, bmi, prev, last, goal: +st.goal || null };
+  return { start, startAt, cur, lost: start - cur, pct: ((start - cur) / start) * 100, last, goal: +st.goal || null };
 }
-function slope(list) {
-  if (list.length < 2) return null;
-  const xs = list.map((e) => t(e) / (7 * DAY)), ys = list.map((e) => +e.data.weight);
-  const mx = xs.reduce((a, b) => a + b) / xs.length, my = ys.reduce((a, b) => a + b) / ys.length;
-  let num = 0, den = 0;
-  xs.forEach((x, i) => { num += (x - mx) * (ys[i] - my); den += (x - mx) ** 2; });
-  return den ? num / den : null;
-}
-// periods of constant dose: [{dose, from, to}]
-function dosePeriods(endMs = Date.now()) {
+// periods of constant dose: [{dose, from, to, n}]
+function dosePeriods(endMs = Date.now(), list = shots()) {
   const out = [];
-  for (const s of shots()) {
+  for (const s of list) {
     const d = +s.data.dose_mg;
     if (!out.length || out[out.length - 1].dose !== d) {
       if (out.length) out[out.length - 1].to = t(s);
-      out.push({ dose: d, from: t(s), to: endMs, n: 0 });
+      out.push({ dose: d, from: t(s), to: endMs, n: 0, planned: !!s.planned });
     }
     out[out.length - 1].n++;
   }
   return out;
 }
-const doseRank = (d) => { const i = DOSES.indexOf(+d); return i < 0 ? Math.min(5, Math.floor(+d / 2.5) - 1) : i; };
-const doseAlpha = (d) => 0.05 + doseRank(d) * 0.035; // sequential: one hue, more dose = stronger
-const doseFill = (d, a = doseAlpha(d)) => `rgb(229 138 196 / ${a})`;
+const doseRank = (d) => { const i = DOSES.indexOf(+d); return i < 0 ? Math.min(5, Math.max(0, Math.floor(+d / 2.5) - 1)) : i; };
+const doseOpacity = (d) => [0.04, 0.08, 0.12, 0.17, 0.21, 0.25][doseRank(d)];
+function onSchedule() {
+  const sh = shots(), iv = settings().interval * DAY;
+  return sh.map((s, i) => i === 0 || t(s) - t(sh[i - 1]) <= iv + 36 * 36e5);
+}
 
 // ---------- sync ----------
 async function api(method, path, body) {
@@ -244,64 +274,201 @@ function saveSettings(patch) {
 
 // ---------- rendering ----------
 function render() {
-  charts.splice(0).forEach((c) => c.destroy());
-  document.querySelectorAll(".nav a[data-r]").forEach((a) => a.classList.toggle("on", a.dataset.r === route));
+  document.querySelectorAll("#nav a[data-r]").forEach((a) => a.classList.toggle("on", a.dataset.r === route));
   const v = $("#view");
-  v.innerHTML = { today: viewToday, progress: viewProgress, history: viewHistory, settings: viewSettings }[route]();
-  if (route === "today") drawWeek($("#wk"));
-  if (route === "progress") {
-    const [from, to] = rangeBounds();
-    drawWeight($("#wchart"), from, to);
-    drawLevel($("#lchart"), from, to);
-  }
+  v.innerHTML = { today: viewToday, trends: viewTrends, sites: viewSites, history: viewHistory, settings: viewSettings }[route]();
+  // charts are drawn to the width they actually get
+  v.querySelectorAll("[data-chart]").forEach((el) => { el.innerHTML = CHARTS[el.dataset.chart](el.clientWidth); });
 }
+const card = (body, cls = "") => `<section class="card ${cls}">${body}</section>`;
+const legend = (items) => `<div class="legend">${items.join("")}</div>`;
+const lgLine = (color, text, dashed) => `<span><i class="ln${dashed ? " dash" : ""}" style="border-color:${color}"></i>${text}</span>`;
+const lgBox = (color, text, round) => `<span><i class="bx" style="background:${color};${round ? "border-radius:6px" : ""}"></i>${text}</span>`;
+const lgHeat = (text) => `<span><i class="heat4">${C.heat.map((c) => `<b style="background:${c}"></b>`).join("")}</i>${text}</span>`;
+const big = (v, u) => `${v}<small> ${u}</small>`;
 
-function statCell(l, v, s = "", cls = "", tag = "") {
-  return `<div class="stat ${cls}"><div class="l">${l}${tag ? `<span class="tag">${tag}</span>` : ""}</div><div class="v">${v}</div><div class="s">${s}</div></div>`;
-}
-
-function doseCell() {
-  const p = dosePeriods().pop();
-  if (!p) return statCell("Dose", "–", "No shots yet");
-  const wk = Math.floor((Date.now() - p.from) / (7 * DAY)) + 1;
-  return statCell("Dose", `${+p.dose}<small>mg</small>`, `week ${wk} at this dose · ${p.n} shot${p.n > 1 ? "s" : ""}`);
-}
+// ----- Today -----
 function viewToday() {
-  const ss = shotStatus(), ws = weightStats(), st = settings();
-  let due = statCell("Next shot", "–", "No shots yet");
-  if (ss) {
-    const d = ss.days, when = new Date(ss.due);
-    const v = d === 0 ? "Today" : d === 1 ? "Tomorrow" : d < 0 ? `${-d}d late` : `in ${d}d`;
-    const wk = treatmentWeek();
-    due = statCell("Next shot", v, `${fmtDay(when)} · ${mg(ss.last.data.dose_mg)}`, d <= 0 ? (d < 0 ? "late" : "due") : "", wk ? `Week ${wk}` : "");
+  const ss = shotStatus(), st = settings(), wk = treatmentWeek();
+  const head = `<header class="top"><div class="brand">${LOGO}<span>jabu</span></div>
+    <span class="dim">${new Date().toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" })}</span></header>`;
+  let hero;
+  if (!ss) {
+    hero = `<section class="hero"><p class="eyebrow">Get started</p><p class="huge" style="font-size:34px">Log your first shot</p>
+      <p class="sub">Jabu tracks your schedule, sites, level and weight from there.</p>
+      <div class="hero-foot"><span></span><button class="pill-btn" data-log="shot">Log shot</button></div></section>`;
+  } else {
+    const d = ss.days, nextDose = doseAt(ss.due);
+    const when = d === 0 ? "Today" : d === 1 ? "Tomorrow" : d > 1 ? `${d} days` : `${-d} day${d < -1 ? "s" : ""} late`;
+    const since = Math.round((dayStart(Date.now()) - dayStart(t(ss.last))) / DAY), iv = st.interval;
+    const segs = [...Array(iv)].map((_, i) => `<span class="${i < Math.min(since, iv) ? "on" : ""}"></span>`).join("");
+    hero = `<section class="hero">
+      <div class="hero-top"><div><p class="eyebrow">Next shot</p><p class="huge ${d < 0 ? "late" : ""}">${when}</p>
+        <p class="sub">${fmtDay(ss.due)} · ${mg(nextDose)} ${esc(st.med.toLowerCase())}</p></div>
+        ${wk ? `<span class="wkpill">Week ${wk}</span>` : ""}</div>
+      <div><div class="segs">${segs}</div><p class="seglabel">${since === 0 ? "Shot day" : `Day ${since} of ${iv} since last shot`}</p></div>
+      <div class="hero-foot"><span class="nextsite"><i></i>Next site: ${esc(nextSite())}</span><button class="pill-btn" data-log="shot">Log shot</button></div>
+    </section>`;
   }
-  const wcell = ws
-    ? statCell("Weight", `${w1(ws.cur)}<small>${unit()}</small>`,
-        ws.prev != null ? `${sign(toUnit(ws.cur - ws.prev))} since last` : fmtShort(new Date(ws.last.at)))
-    : statCell("Weight", "–", "Log a weigh-in");
-  const lost = ws && ws.lost
-    ? statCell("Lost", `${w1(ws.lost)}<small>${unit()}</small>`, `${ws.pct.toFixed(1)}%${ws.perWeek != null ? ` · ${toUnit(ws.perWeek).toFixed(1)}/wk` : ""}`)
-    : statCell("Lost", "–", ws ? "Since start" : "");
-  const today = checkins().filter((c) => dayKey(new Date(c.at)) === dayKey(new Date())).pop();
-
-  const recent = [...S.entries].sort((a, b) => t(b) - t(a)).slice(0, 6);
-  return `
-  <div class="card stats">${due}${wcell}${lost}${doseCell()}</div>
-  <div class="quick">
-    <button class="qbtn" data-log="shot">${icon("shot")} Shot ${ss ? `<span class="q2">${esc(nextSite())}</span>` : ""}</button>
-    <button class="qbtn" data-log="weight">${icon("weight")} Weight</button>
-    <button class="qbtn" data-log="checkin" ${today ? `data-id="${today.id}"` : ""}>${icon("checkin")} ${today ? "Today" : "Check-in"} ${today ? `<span class="q2">${FEEL[today.data.feeling - 1] || "edit"}</span>` : ""}</button>
-  </div>
-  <div class="grid cols-2">
-    ${weekCard()}
-    <div class="card"><div class="card-head"><h2>Recent</h2><a href="#history" class="small">All</a></div>
-      ${recent.length ? `<ul class="rows">${recent.map(rowHTML).join("")}</ul>` : `<div class="empty">Nothing logged yet. Start with your last shot and a weigh-in.</div>`}</div>
-  </div>`;
+  const now = level(Date.now()), last = ss && ss.last;
+  const weekCard = !ss ? "" : card(`
+    <div class="chead"><div><h2>This week · est. on board</h2><p class="dim s13">Since ${wd(t(last))}'s ${mg(last.data.dose_mg)} shot</p></div>
+      <p class="bignum pri">${big(now.toFixed(1), "mg")}</p></div>
+    <div data-chart="week"></div>
+    ${legend([lgLine(C.pri, "Est. on board"), lgLine("#6E5175", "Projected", true), lgHeat("Side effects")])}
+    <p class="fine">Modeled from your log · half-life ≈ 5 days · an estimate, not a lab value · <a href="#trends">Full history</a></p>`);
+  // tiles
+  const ws = weightStats();
+  const wtile = ws ? `<a class="card tile" href="#trends"><span class="th">Weight</span><span class="tv">${big(w1(ws.cur), unit())}</span>
+      <span class="ts ${ws.lost >= 0 ? "good" : ""}">${sign(-toUnit(ws.lost))} since ${fmtShort(ws.startAt)}</span><span data-chart="spark"></span></a>`
+    : `<button class="card tile" data-log="weight"><span class="th">Weight</span><span class="tv">–</span><span class="ts">Log a weigh-in</span></button>`;
+  const os = onSchedule(), onTime = os.filter(Boolean).length;
+  const dots = os.slice(-26).map((ok) => `<b style="background:${ok ? C.acc : C.orange}"></b>`).join("") + `<b style="background:${C.heat[0]}"></b>`;
+  const stile = `<div class="card tile"><span class="th">On schedule</span><span class="tv">${big(onTime, `/ ${os.length}`)}</span>
+      <span class="ts dim">shots on time</span><div class="dots">${dots}</div></div>`;
+  return `<div class="page">${head}${hero}${weekCard}<div class="tiles">${wtile}${stile}</div></div>`;
 }
 
+// This-week window: from the day of the last shot through the day before the next one is due
+// (stretched to include today when the shot is late).
+function weekWindow() {
+  const ss = shotStatus(); if (!ss) return null;
+  const from = dayStart(t(ss.last));
+  let n = settings().interval;
+  const todayEnd = addDays(dayStart(Date.now()), 1);
+  if (addDays(from, n) < todayEnd) n = Math.round((todayEnd - from) / DAY);
+  return { from, to: addDays(from, n), n, last: ss.last };
+}
+
+// ----- Trends -----
+function rangeBounds() {
+  const first = S.entries.length ? Math.min(...S.entries.map(t)) : Date.now() - 30 * DAY;
+  const back = { "1m": 30, "3m": 91 }[range];
+  return [back ? Math.max(Date.now() - back * DAY, first) : first, Date.now()];
+}
+function viewTrends() {
+  const seg = [["1m", "1M"], ["3m", "3M"], ["all", "All"]]
+    .map(([k, l]) => `<button type="button" data-rg="${k}" aria-pressed="${range === k}">${l}</button>`).join("");
+  const head = `<header class="top"><h1>Trends</h1><div class="seg" role="group" aria-label="Range">${seg}</div></header>`;
+  const [from] = rangeBounds(), wl = weights(), inR = wl.filter((w) => t(w) >= from - DAY);
+  let wcard;
+  if (inR.length) {
+    const a = inR[0], b = inR[inR.length - 1], ch = b.data.weight - a.data.weight;
+    wcard = card(`<div><h2>Weight</h2><p class="bignum">${big(w1(b.data.weight), unit())}</p>
+      <p class="s14 ${ch <= 0 ? "good" : "dim"}" style="font-weight:600">${sign(toUnit(ch))} ${unit()} · ${sign((ch / a.data.weight) * 100)}% since ${fmtShort(t(a))}</p></div>
+      <div data-chart="weight"></div>
+      ${legend([lgLine(C.blue, "Weight"), lgBox(C.acc, "Dose period"), lgHeat("Side effects / wk")])}`);
+  } else wcard = card(`<h2>Weight</h2><p class="empty">Log a few weigh-ins to see the trend.</p>`);
+
+  const ss = shotStatus(), st = settings();
+  let dcard;
+  if (ss) {
+    const planned = st.plan_dose && st.plan_date && new Date(st.plan_date + "T00:00") > new Date();
+    dcard = card(`<div class="col10"><div><h2>Dose &amp; est. level</h2>
+        <p class="s20">${mg(ss.last.data.dose_mg)} ${st.interval === 7 ? "weekly" : `every ${st.interval} days`} · ${level(Date.now()).toFixed(1)} mg on board</p></div>
+        ${planned ? `<span class="gpill">Plan: ${mg(st.plan_dose)} ${fmtShort(new Date(st.plan_date + "T00:00"))}</span>` : ""}</div>
+      <div data-chart="dose"></div>
+      ${legend([lgLine(C.pri, "Avg on board"), lgBox("rgba(184,140,192,.45)", "Weekly range"), ...(planned ? [lgBox(C.green, "Planned")] : []), lgHeat("Side effects")])}`);
+  } else dcard = card(`<h2>Dose &amp; est. level</h2><p class="empty">Shows once you log shots.</p>`);
+
+  // average loss per week, by dose
+  const rows = dosePeriods().map((p) => {
+    const inP = wl.filter((w) => t(w) >= p.from - DAY && t(w) <= p.to + DAY);
+    if (inP.length < 2) return null;
+    const wks = (t(inP[inP.length - 1]) - t(inP[0])) / (7 * DAY);
+    return wks >= 0.5 ? { dose: p.dose, rate: (inP[inP.length - 1].data.weight - inP[0].data.weight) / wks } : null;
+  }).filter(Boolean);
+  const byDose = new Map(); // a dose can come back (e.g. after a step down): average its periods
+  rows.forEach((r) => byDose.set(r.dose, [...(byDose.get(r.dose) || []), r.rate]));
+  const avg = [...byDose].map(([dose, rs]) => ({ dose, rate: rs.reduce((a, b) => a + b) / rs.length })).sort((a, b) => a.dose - b.dose);
+  const maxLoss = Math.max(...avg.map((r) => -r.rate), 0.01);
+  const lcard = card(`<div class="chead base"><h2>Avg loss per week, by dose</h2><span class="dim s12">${unit()} / wk</span></div>
+    ${avg.length ? `<div class="bars">${avg.map((r) => `<span class="s13 b">${mg(r.dose)}</span>
+      <span class="track"><i style="width:${Math.max(0, (-r.rate / maxLoss) * 100)}%"></i></span>
+      <span class="s13 dim r">${sign(toUnit(r.rate), 2)}</span>`).join("")}</div>` : `<p class="empty">Needs a couple of weigh-ins at each dose.</p>`}`);
+  return `<div class="page">${head}${wcard}${dcard}${lcard}</div>`;
+}
+
+// ----- Sites & effects -----
+function viewSites() {
+  const head = `<header class="top"><h1>Sites &amp; effects</h1></header>`;
+  const used = siteDays(), rot = rotation(), next = shots().length ? nextSite() : rot[0];
+  const nd = used[next];
+  const pill = nd == null ? "Not used yet" : `${daysAgo(nd)} days rested`;
+  const rcard = card(`<div class="chead"><div><h2>Rotation</h2><p class="s20">Next: ${esc(next)}</p></div><span class="gpill">${pill}</span></div>
+    ${bodyMap(used, rot, next)}
+    ${legend([lgBox(C.orange, `<b class="hi">Too soon</b> ≤1 wk`, 1), lgBox(C.acc, `<b class="hi">Resting</b> 1–3 wks`, 1), lgBox(C.green, `<b class="hi">Ready</b> 3+ wks`, 1)])}`);
+  const list = [...rot].sort((a, b) => (used[a] ?? -Infinity) - (used[b] ?? -Infinity)).map((s, i) => {
+    const ms = used[s], stt = siteState(ms), d = ms == null ? null : daysAgo(ms);
+    const tag = s === next ? `<span class="nexttag">Next</span>` : `<span class="s12 b" style="color:${stt.color}">${stt.label}</span>`;
+    return `<li><div class="srow"><span class="sname"><i style="background:${stt.color}"></i><span><b>${esc(s)}</b>
+        <span class="dim s12">${ms == null ? "Not used yet" : `Last used ${fmtDay(ms)} · ${d} day${d === 1 ? "" : "s"} ago`}</span></span></span>${tag}</div>
+      <span class="track thin"><i style="width:${ms == null ? 100 : Math.min(100, (d / 42) * 100)}%;background:${stt.color}"></i></span></li>`;
+  }).join("");
+  const off = SITES.filter((s) => !rot.includes(s));
+  const lcard = card(`<div class="chead base"><h2>All sites</h2><span class="dim s12">Most rested first</span></div>
+    <ul class="sites">${list}</ul>${off.length ? `<p class="fine">Not in your rotation: ${off.join(", ")} · <a href="#settings">change</a></p>` : ""}`);
+  return `<div class="page">${head}${rcard}${lcard}${effectsByDay()}</div>`;
+}
+function bodyMap(used, rot, next) {
+  const P = { "Right arm": [104, 118, "L", 106], "Right abdomen": [139, 150, "L", 166], "Right thigh": [138, 238, "L", 232],
+    "Left arm": [206, 118, "R", 106], "Left abdomen": [171, 150, "R", 166], "Left thigh": [172, 238, "R", 232] };
+  const short = (s) => s.replace("abdomen", "abd.");
+  let g = `<circle cx="155" cy="32" r="19" class="bd"/><rect x="94" y="66" width="20" height="122" rx="10" class="bd"/>
+    <rect x="196" y="66" width="20" height="122" rx="10" class="bd"/><rect x="124" y="180" width="28" height="136" rx="14" class="bd"/>
+    <rect x="158" y="180" width="28" height="136" rx="14" class="bd"/><rect x="117" y="60" width="76" height="132" rx="30" class="bd"/>
+    <circle cx="155" cy="138" r="2.5" fill="#4A3A50"/>`;
+  for (const [s, [x, y, side, ty]] of Object.entries(P)) {
+    const on = rot.includes(s), ms = used[s], stt = siteState(ms), d = ms == null ? null : daysAgo(ms);
+    const color = on ? stt.color : "#4A3A50", lx = side === "L" ? 66 : 244, ex = side === "L" ? (s.includes("arm") ? 89 : x - 15) : (s.includes("arm") ? 221 : x + 15);
+    g += `<path d="M${lx} ${ty + 2} L${ex} ${y}" stroke="${C.dim}" stroke-dasharray="2 3" opacity=".7"/>`;
+    if (s === next) g += `<circle cx="${x}" cy="${y}" r="19" fill="none" stroke="${C.green}" stroke-width="2"/><circle cx="${x}" cy="${y}" r="24" fill="none" stroke="${C.green}" opacity=".4"/>`;
+    g += `<circle cx="${x}" cy="${y}" r="13" fill="${color}" stroke="${C.card}" stroke-width="2"/>
+      <text x="${x}" y="${y + 4}" text-anchor="middle" font-size="11" font-weight="700" fill="#1D0F20">${on ? (d == null ? "–" : d) : "off"}</text>`;
+    const tx = side === "L" ? 0 : 310, an = side === "L" ? "start" : "end";
+    const sub = !on ? "Off" : s === next ? `Next · ${d == null ? "new" : `${d} days`}` : d == null ? "Not used" : `${d} days`;
+    g += `<text x="${tx}" y="${ty}" text-anchor="${an}" font-size="12" font-weight="600" fill="${C.text}">${short(s)}</text>
+      <text x="${tx}" y="${ty + 15}" text-anchor="${an}" font-size="11" font-weight="600" fill="${on ? stt.color : C.dim}">${sub}</text>`;
+  }
+  g += `<text x="0" y="14" font-size="10" font-weight="600" letter-spacing=".08em" fill="${C.dim}">YOUR RIGHT</text>
+    <text x="310" y="14" text-anchor="end" font-size="10" font-weight="600" letter-spacing=".08em" fill="${C.dim}">YOUR LEFT</text>`;
+  return `<svg class="bodymap" viewBox="0 0 310 330" role="img" aria-label="Body map of injection sites with days since each was used">${g}</svg>`;
+}
+// Average severity of each side effect on day 1..7 after the last few shots.
+function effectsByDay(nShots = 4) {
+  const sh = shots(), ci = checkins(), recent = sh.slice(-nShots);
+  const grid = {}, seen = {};
+  recent.forEach((s, k) => {
+    const start = dayStart(t(s)), stop = k + 1 < recent.length ? t(recent[k + 1]) : sh.indexOf(s) + 1 < sh.length ? t(sh[sh.indexOf(s) + 1]) : Infinity;
+    for (let d = 0; d < 7; d++) {
+      const a = addDays(start, d), b = addDays(start, d + 1);
+      if (a > Date.now() || a >= stop) continue;
+      const day = ci.filter((c) => t(c) >= a && t(c) < b);
+      if (!day.length) continue;
+      seen[d] = (seen[d] || 0) + 1;
+      day.forEach((c) => (c.data.side_effects || []).forEach((fx) => {
+        grid[fx] = grid[fx] || Array(7).fill(0);
+        grid[fx][d] = Math.max(grid[fx][d], 0) + sevOf(c, fx) / day.length;
+      }));
+    }
+  });
+  const fxs = Object.entries(grid).map(([fx, row]) => [fx, row.map((v, d) => (seen[d] ? v / seen[d] : 0))])
+    .sort((a, b) => b[1].reduce((x, y) => x + y) - a[1].reduce((x, y) => x + y)).slice(0, 5);
+  if (!fxs.length) return card(`<h2>Side effects by day after shot</h2><p class="empty">${ci.length ? "No side effects logged after your recent shots." : "Check in daily to see which days after a shot are hardest."}</p>`);
+  const tot = [...Array(7)].map((_, d) => fxs.reduce((a, [, r]) => a + r[d], 0));
+  const top = tot.map((v, d) => [v, d]).sort((a, b) => b[0] - a[0]).slice(0, 2).map(([, d]) => d + 1).sort((a, b) => a - b);
+  const lvl = (v) => (v < 0.35 ? 0 : v < 1.25 ? 1 : v < 2.25 ? 2 : 3);
+  const cells = fxs.map(([fx, r]) => `<span class="s13">${esc(fx)}</span>${r.map((v, d) =>
+    `<span class="hc" style="background:${C.heat[lvl(v)]}" title="${esc(fx)}, day ${d + 1}: ${["none", "mild", "moderate", "strong"][lvl(v)]}"></span>`).join("")}`).join("");
+  return card(`<div><h2>Side effects by day after shot</h2><p class="dim s13">Average of last ${recent.length} shot${recent.length > 1 ? "s" : ""} · strongest day${top[1] === top[0] + 1 ? `s ${top[0]}–${top[1]}` : `s ${top.join(" and ")}`}</p></div>
+    <div class="fxgrid"><span></span>${[...Array(7)].map((_, d) => `<span class="dim s11 c">D${d + 1}</span>`).join("")}${cells}</div>
+    ${legend(["None", "Mild", "Moderate", "Strong"].map((l, i) => lgBox(C.heat[i], l)))}`);
+}
+
+// ----- History & settings (behind More) -----
 function describe(e) {
   const d = e.data;
-  if (e.kind === "shot") return { t: `${mg(d.dose_mg)}${d.site ? ` · ${d.site}` : ""}`, d: d.notes || "Shot" };
+  if (e.kind === "shot") return { t: `${mg(d.dose_mg)}${siteOf(e) ? ` · ${siteOf(e)}` : ""}`, d: [d.compound, d.ml ? `${d.ml} mL` : "", d.notes].filter(Boolean).join(" · ") || "Shot" };
   if (e.kind === "weight") {
     const ws = weights(), i = ws.findIndex((x) => x.id === e.id);
     const delta = i > 0 ? ` · ${sign(toUnit(d.weight - ws[i - 1].data.weight))}` : "";
@@ -312,405 +479,260 @@ function describe(e) {
   if (d.appetite) bits.push(`appetite ${APPETITE[d.appetite - 1].toLowerCase()}`);
   if (d.protein_g) bits.push(`${d.protein_g}g protein`);
   if (d.water_oz) bits.push(`${d.water_oz}oz water`);
-  const fx = (d.side_effects || []).join(", ");
+  const fx = (d.side_effects || []).map((x) => `${x}${d.severity && d.severity[x] > 1 ? ` (${SEV[d.severity[x]]})` : ""}`).join(", ");
   return { t: `${d.feeling ? FEEL[d.feeling - 1] : "Check-in"}${fx ? ` · ${fx}` : ""}`, d: [bits.join(" · "), d.notes].filter(Boolean).join(" — ") || "Check-in" };
 }
-function rowHTML(e, withDay = true) {
-  const x = describe(e), at = new Date(e.at);
-  const when = withDay ? `${relDays(at) === 0 ? "Today" : relDays(at) === -1 ? "Yesterday" : fmtShort(at)}` : fmtTime(at);
+function rowHTML(e) {
+  const x = describe(e);
   return `<li class="tap" data-edit="${e.id}"><span class="ic ${e.kind}">${icon(e.kind)}</span>
-    <div class="main"><div class="t">${esc(x.t)}</div><div class="d">${esc(x.d)}</div></div><span class="when">${when}</span></li>`;
+    <div class="main"><div class="t">${esc(x.t)}</div><div class="d">${esc(x.d)}</div></div><span class="when">${fmtTime(e.at)}</span></li>`;
 }
-
 function viewHistory() {
   const list = [...S.entries].filter((e) => histKind === "all" || e.kind === histKind).sort((a, b) => t(b) - t(a));
   const groups = [];
   for (const e of list) {
     const k = dayKey(new Date(e.at));
-    if (!groups.length || groups[groups.length - 1].k !== k) groups.push({ k, d: new Date(e.at), items: [] });
+    if (!groups.length || groups[groups.length - 1].k !== k) groups.push({ k, d: t(e), items: [] });
     groups[groups.length - 1].items.push(e);
   }
   const seg = [["all", "All"], ["shot", "Shots"], ["weight", "Weight"], ["checkin", "Check-ins"]]
-    .map(([k, l]) => `<button data-hk="${k}" class="${histKind === k ? "on" : ""}">${l}</button>`).join("");
-  return `<div class="card"><div class="card-head"><h2>History</h2><div class="seg">${seg}</div></div>
-    ${groups.length ? groups.map((g) => `<div class="day">${fmtDay(g.d)}</div><ul class="rows">${g.items.map((e) => rowHTML(e, false)).join("")}</ul>`).join("")
-      : `<div class="empty">Nothing here yet.</div>`}</div>`;
+    .map(([k, l]) => `<button type="button" data-hk="${k}" aria-pressed="${histKind === k}">${l}</button>`).join("");
+  return `<div class="page"><header class="top"><h1>History</h1></header><div class="seg wide">${seg}</div>
+    ${card(groups.length ? groups.map((g) => `<div class="day">${fmtDay(g.d)}</div><ul class="rows">${g.items.map(rowHTML).join("")}</ul>`).join("")
+      : `<p class="empty">Nothing here yet.</p>`)}</div>`;
 }
-
-function rangeBounds() {
-  const all = S.entries.map(t);
-  const first = all.length ? Math.min(...all) : Date.now() - 30 * DAY;
-  const back = { "1m": 30, "3m": 91, "6m": 182, "1y": 365 }[range];
-  const from = back ? Math.max(Date.now() - back * DAY, first - DAY) : first - DAY;
-  return [from, Date.now() + DAY];
-}
-
-function viewProgress() {
-  const ws = weightStats();
-  const seg = [["1m", "1M"], ["3m", "3M"], ["6m", "6M"], ["1y", "1Y"], ["all", "All"]]
-    .map(([k, l]) => `<button data-rg="${k}" class="${range === k ? "on" : ""}">${l}</button>`).join("");
-  const stats = ws ? `<div class="card stats" style="--n:5">
-      ${statCell("Start", `${w1(ws.start)}<small>${unit()}</small>`, ws.bmi ? `BMI ${((703 * ws.start) / settings().height_in ** 2).toFixed(1)}` : "")}
-      ${statCell("Now", `${w1(ws.cur)}<small>${unit()}</small>`, ws.bmi ? `BMI ${ws.bmi.toFixed(1)}` : fmtShort(new Date(ws.last.at)))}
-      ${statCell("Lost", `${w1(ws.lost)}<small>${unit()}</small>`, `${ws.pct.toFixed(1)}% in ${Math.round(ws.weeks)} wk`)}
-      ${statCell("Pace", ws.recent != null ? `${sign(toUnit(ws.recent))}<small>${unit()}/wk</small>` : "–", "last 4 weeks")}
-      ${statCell("To goal", ws.goal ? `${w1(Math.max(ws.cur - ws.goal, 0))}<small>${unit()}</small>` : "–",
-        ws.goal ? (ws.recent < 0 && ws.cur > ws.goal ? `~${Math.ceil((ws.cur - ws.goal) / -ws.recent)} wk at this pace` : `goal ${w1(ws.goal)}`) : "Set a goal in Settings")}
-    </div>` : "";
-
-  // by dose
-  const periods = dosePeriods();
-  const wl = weights();
-  const ci = checkins();
-  const byDose = periods.map((p) => {
-    const inP = wl.filter((w) => t(w) >= p.from && t(w) < p.to + DAY);
-    const before = [...wl].reverse().find((w) => t(w) <= p.from + DAY) || inP[0];
-    const after = inP[inP.length - 1];
-    const change = before && after && after !== before ? after.data.weight - before.data.weight : null;
-    const wk = (Math.min(p.to, Date.now()) - p.from) / (7 * DAY);
-    const feels = ci.filter((c) => t(c) >= p.from && t(c) < p.to).map((c) => +c.data.feeling).filter(Boolean);
-    const fx = {};
-    ci.filter((c) => t(c) >= p.from && t(c) < p.to).forEach((c) => (c.data.side_effects || []).forEach((s) => (fx[s] = (fx[s] || 0) + 1)));
-    const top = Object.entries(fx).sort((a, b) => b[1] - a[1])[0];
-    return { ...p, change, wk, feel: feels.length ? feels.reduce((a, b) => a + b) / feels.length : null, top: top ? top[0] : "" };
-  }).reverse();
-
-  // side effects in range
-  const [from] = rangeBounds();
-  const inRange = ci.filter((c) => t(c) >= from);
-  const fx = {};
-  inRange.forEach((c) => (c.data.side_effects || []).forEach((s) => (fx[s] = (fx[s] || 0) + 1)));
-  const fxRows = Object.entries(fx).sort((a, b) => b[1] - a[1]);
-  const maxFx = fxRows.length ? fxRows[0][1] : 1;
-
-  return `
-  <div class="card-head" style="margin:0"><h2>Progress</h2><div class="seg">${seg}</div></div>
-  ${stats}
-  <div class="card"><div class="card-head"><h2>Weight</h2><span class="dim small">shaded by dose</span></div>
-    ${wl.length ? `<div id="wchart" class="chart"></div>` : `<div class="empty">Log a few weigh-ins to see the trend.</div>`}</div>
-  <div class="grid cols-2">
-    <div class="card"><div class="card-head"><h2>By dose</h2></div>
-      ${byDose.length ? `<table class="tbl"><tr><th>Dose</th><th class="num">Weeks</th><th class="num">Change</th><th class="num">Feeling</th><th>Most common</th></tr>
-        ${byDose.map((r) => `<tr><td><span class="dose-dot" style="background:${doseFill(r.dose, 0.25 + doseRank(r.dose) * 0.13)}"></span>${mg(r.dose)}</td>
-          <td class="num">${r.wk.toFixed(r.wk < 10 ? 1 : 0)}</td><td class="num">${r.change != null ? sign(toUnit(r.change)) : "–"}</td>
-          <td class="num">${r.feel != null ? r.feel.toFixed(1) : "–"}</td><td class="dim">${esc(r.top) || "–"}</td></tr>`).join("")}</table>`
-        : `<div class="empty">Shows once you log shots.</div>`}</div>
-    <div class="card"><div class="card-head"><h2>Side effects</h2><span class="dim small">days, of ${inRange.length} check-ins</span></div>
-      ${fxRows.length ? fxRows.map(([k, n]) => `<div class="barrow"><span>${esc(k)}</span><span class="bar"><i style="width:${(n / maxFx) * 100}%"></i></span><span class="right">${n}</span></div>`).join("")
-        : `<div class="empty">${inRange.length ? "None logged in this range." : "Check in to track how you feel."}</div>`}</div>
-  </div>
-  <div class="card"><div class="card-head"><h2>Medication level</h2><span class="dim small">estimate, mg</span></div>
-    ${shots().length ? `<div id="lchart" class="chart sm"></div>` : `<div class="empty">Shows once you log shots.</div>`}</div>`;
-}
-
 function viewSettings() {
   const st = settings();
   const ft = st.height_in ? Math.floor(st.height_in / 12) : "", inch = st.height_in ? Math.round(st.height_in % 12) : "";
-  return `<div class="card"><div class="card-head"><h2>Settings</h2><span class="dim small">${esc(S.user || "")}</span></div>
-  <form class="set" id="setform">
+  const rot = rotation();
+  return `<div class="page"><header class="top"><h1>Settings</h1></header>
+  <form class="card set" id="setform">
     <div class="row2">
-      <label class="field"><span>Medication</span><input name="med" value="${esc(st.med)}" placeholder="Tirzepatide"></label>
+      <label class="field"><span>Compound</span><select name="med">${[...new Set([...COMPOUNDS, st.med])].map((c) => `<option ${c === st.med ? "selected" : ""}>${esc(c)}</option>`).join("")}</select></label>
       <label class="field"><span>Days between shots</span><input name="interval" type="number" min="1" max="30" value="${st.interval}"></label>
     </div>
     <div class="row2">
+      <label class="field"><span>Vial strength <em>mg/mL</em></span><input name="vial_mg_ml" type="number" step="0.1" min="0" value="${st.vial_mg_ml ?? ""}" placeholder="e.g. 20"></label>
       <label class="field"><span>Units</span><select name="unit"><option value="lb" ${st.unit === "lb" ? "selected" : ""}>Pounds</option><option value="kg" ${st.unit === "kg" ? "selected" : ""}>Kilograms</option></select></label>
-      <label class="field"><span>Height <span>ft / in</span></span><div class="row2"><input name="ft" type="number" min="3" max="8" value="${ft}" placeholder="ft"><input name="in" type="number" min="0" max="11" value="${inch}" placeholder="in"></div></label>
     </div>
     <div class="row2">
-      <label class="field"><span>Starting weight <span>${unit()}</span></span><input name="start_weight" type="number" step="0.1" value="${st.start_weight ? toUnit(st.start_weight).toFixed(1) : ""}" placeholder="first weigh-in"></label>
-      <label class="field"><span>Goal weight <span>${unit()}</span></span><input name="goal" type="number" step="0.1" value="${st.goal ? toUnit(st.goal).toFixed(1) : ""}"></label>
+      <label class="field"><span>Next dose step</span><select name="plan_dose"><option value="">None planned</option>${DOSES.map((d) => `<option value="${d}" ${+st.plan_dose === d ? "selected" : ""}>${d} mg</option>`).join("")}</select></label>
+      <label class="field"><span>Starting on</span><input name="plan_date" type="date" value="${esc(st.plan_date || "")}"></label>
     </div>
-    <label class="field"><span>Start date</span><input name="start_date" type="date" value="${esc(st.start_date || "")}"></label>
-    <div class="field"><span>Injection sites <span>in your rotation</span></span>
-      <div class="sites" data-multi="sites">${SITES.map((s) => `<button type="button" class="chip ${rotation().includes(s) ? "on" : ""}" data-v="${s}">${s}</button>`).join("")}</div>
-      <div class="note">Next shot suggests the site you used longest ago, never the same one twice in a row.${shots().length ? ` Next up: <b class="hi">${esc(nextSite())}</b>.` : ""}</div></div>
-    <div><button class="btn primary">Save</button></div>
-  </form></div>
-  <div class="card"><div class="card-head"><h2>Data</h2></div>
-    <div class="chips"><a class="btn" href="/api/export.csv" download>Export CSV</a></div>
-    <div class="note">${S.entries.length} entries · ${queue.length ? `${queue.length} waiting to sync` : "all synced"}</div></div>`;
+    <div class="row2">
+      <label class="field"><span>Starting weight <em>${unit()}</em></span><input name="start_weight" type="number" step="0.1" value="${st.start_weight ? toUnit(st.start_weight).toFixed(1) : ""}" placeholder="first weigh-in"></label>
+      <label class="field"><span>Goal weight <em>${unit()}</em></span><input name="goal" type="number" step="0.1" value="${st.goal ? toUnit(st.goal).toFixed(1) : ""}"></label>
+    </div>
+    <div class="row2">
+      <label class="field"><span>Start date</span><input name="start_date" type="date" value="${esc(st.start_date || "")}"></label>
+      <label class="field"><span>Height <em>ft / in</em></span><div class="row2"><input name="ft" type="number" min="3" max="8" value="${ft}" placeholder="ft"><input name="in" type="number" min="0" max="11" value="${inch}" placeholder="in"></div></label>
+    </div>
+    <div class="field"><span>Injection sites <em>in your rotation</em></span>
+      <div class="grid2" data-multi="sites">${SITES.map((s) => `<button type="button" class="opt ${rot.includes(s) ? "on" : ""}" data-v="${s}">${s}</button>`).join("")}</div></div>
+    <button class="primary">Save</button>
+  </form>
+  ${card(`<h2>Data</h2><div class="row2"><a class="btn" href="/api/export.csv" download>Export CSV</a><a class="btn" href="#history">History</a></div>
+    <p class="fine">${S.entries.length} entries · ${queue.length ? `${queue.length} waiting to sync` : "all synced"}</p>`)}</div>`;
 }
 
-// ---------- charts ----------
-const axisStyle = { stroke: "#9F97B8", grid: { stroke: "#262142", width: 1 }, ticks: { show: false }, font: "11px Inter, sans-serif" };
-function tooltip(fmt) {
-  let tip;
-  return { hooks: {
-    init: (u) => { tip = document.createElement("div"); tip.className = "tip"; tip.hidden = true; u.over.append(tip); },
-    setCursor: (u) => {
-      const i = u.cursor.idx;
-      if (i == null || u.cursor.left < 0) { tip.hidden = true; return; }
-      const html = fmt(u, i);
-      if (!html) { tip.hidden = true; return; }
-      tip.hidden = false; tip.innerHTML = html;
-      tip.style.left = Math.min(Math.max(u.cursor.left, 60), u.over.clientWidth - 60) + "px";
-      tip.style.top = u.cursor.top + "px";
-    },
-  } };
+// ---------- charts (SVG strings sized to the container width) ----------
+const nice = (v) => { const s = [1, 2, 2.5, 5, 10]; const p = 10 ** Math.floor(Math.log10(v || 1)); return s.map((x) => x * p).find((x) => x >= v) || 10 * p; };
+function yTicks(lo, hi, n = 3) {
+  const step = nice((hi - lo) / n), out = [];
+  for (let v = Math.ceil(lo / step) * step; v <= hi + 1e-9; v += step) out.push(+v.toFixed(2));
+  return out;
 }
-function sized(el, opts, data) {
-  const u = new uPlot({ ...opts, width: el.clientWidth, height: el.clientHeight }, data, el);
-  charts.push(u);
-  return u;
+const path = (pts) => pts.map(([x, y], i) => `${i ? "L" : "M"}${x.toFixed(1)},${y.toFixed(1)}`).join(" ");
+const txt = (x, y, s, o = {}) => `<text x="${x.toFixed(1)}" y="${y.toFixed(1)}" font-size="${o.size || 10}" ${o.anchor ? `text-anchor="${o.anchor}"` : ""} font-weight="${o.weight || 400}" fill="${o.fill || C.dim}">${s}</text>`;
+function monthLabels(x0, x1, X, y) {
+  let out = "", d = new Date(x0); d.setDate(1); d.setHours(0, 0, 0, 0); d.setMonth(d.getMonth() + 1);
+  const span = x1 - x0, step = span > 300 * DAY ? 3 : span > 150 * DAY ? 2 : 1;
+  for (; d.getTime() <= x1; d.setMonth(d.getMonth() + step)) out += txt(X(d.getTime()), y, d.toLocaleDateString(undefined, { month: "short" }), { anchor: "middle" });
+  if (!out && span < 45 * DAY) for (let ms = addDays(dayStart(x0), 7); ms <= x1; ms = addDays(ms, 7)) out += txt(X(ms), y, fmtShort(ms), { anchor: "middle" });
+  return out;
 }
-function xAxis() {
-  return { ...axisStyle, size: 26, space: 60, values: (u, ticks) => ticks.map((v) => fmtShort(new Date(v * 1000))) };
-}
-
-function drawWeight(el, from, to) {
-  if (!el) return;
-  const ws = weights().filter((w) => t(w) >= from - DAY);
-  const xs = ws.map((w) => t(w) / 1000), ys = ws.map((w) => +toUnit(w.data.weight).toFixed(1));
-  const goal = settings().goal ? toUnit(settings().goal) : null;
-  const periods = dosePeriods(to);
-  const vals = ys.concat(goal && goal > Math.min(...ys) - 15 ? [goal] : []);
-  const lo = Math.floor(Math.min(...vals) - 2), hi = Math.ceil(Math.max(...vals) + 2);
-  sized(el, {
-    padding: [10, 6, 0, 0],
-    scales: { x: { time: true, range: [from / 1000, to / 1000] }, y: { range: [lo, hi] } },
-    axes: [xAxis(), { ...axisStyle, size: 40 }],
-    legend: { show: false },
-    cursor: { points: { size: 9, fill: "#72C6D6", stroke: "#1C1830", width: 2 }, y: false, drag: { x: false, y: false } },
-    series: [{}, { stroke: "#72C6D6", width: 2, points: { show: ys.length < 60, size: 6, fill: "#72C6D6", stroke: "#1C1830", width: 2 } }],
-    hooks: { drawClear: [(u) => {
-      const { ctx, bbox } = u;
-      ctx.save();
-      for (const p of periods) {
-        const x0 = Math.max(u.valToPos(p.from / 1000, "x", true), bbox.left), x1 = Math.min(u.valToPos(p.to / 1000, "x", true), bbox.left + bbox.width);
-        if (x1 <= x0) continue;
-        ctx.fillStyle = doseFill(p.dose); ctx.fillRect(x0, bbox.top, x1 - x0, bbox.height);
-        if (x1 - x0 > 34 * devicePixelRatio) {
-          ctx.fillStyle = "#9F97B8"; ctx.font = `${11 * devicePixelRatio}px Inter, sans-serif`;
-          ctx.fillText(`${p.dose} mg`, x0 + 5 * devicePixelRatio, bbox.top + 13 * devicePixelRatio);
-        }
-      }
-      if (goal) {
-        const y = u.valToPos(goal, "y", true);
-        if (y > bbox.top && y < bbox.top + bbox.height) {
-          ctx.strokeStyle = "#9F97B8"; ctx.setLineDash([4 * devicePixelRatio, 4 * devicePixelRatio]); ctx.lineWidth = devicePixelRatio;
-          ctx.beginPath(); ctx.moveTo(bbox.left, y); ctx.lineTo(bbox.left + bbox.width, y); ctx.stroke();
-          ctx.setLineDash([]); ctx.fillStyle = "#9F97B8";
-          ctx.fillText("goal", bbox.left + bbox.width - 30 * devicePixelRatio, y - 4 * devicePixelRatio);
-        }
-      }
-      ctx.restore();
-    }] },
-    plugins: [tooltip((u, i) => {
-      const w = ws[i]; if (!w) return "";
-      const p = periods.find((p) => t(w) >= p.from && t(w) < p.to);
-      return `${ys[i].toFixed(1)} ${unit()}<span class="dim">${fmtDay(new Date(w.at))}${p ? ` · ${p.dose} mg` : ""}</span>`;
-    })],
-  }, [xs, ys]);
-}
-
-function drawLevel(el, from, to, mini = false) {
-  if (!el) return;
-  const sh = shots();
-  if (!sh.length) { el.outerHTML = `<div class="empty">Log a shot to see this.</div>`; return; }
-  const step = Math.max(3, Math.round((to - from) / 36e5 / 400)) * 36e5;
-  const xs = [], past = [], future = [], nowMs = Date.now();
-  for (let ms = from; ms <= to; ms += step) {
-    const v = +level(ms, sh).toFixed(2);
-    xs.push(ms / 1000);
-    past.push(ms <= nowMs ? v : null);
-    future.push(ms >= nowMs - step ? v : null);
+function weeklyHeat(x0, x1, X, y, h) {
+  let out = "";
+  for (let a = dayStart(x0); a < x1; a = addDays(a, 7)) {
+    const b = Math.min(addDays(a, 7), x1), xa = X(a) + 1, w = Math.max(X(b) - X(a) - 2, 2);
+    if (a > Date.now()) { out += `<rect x="${(xa + .5).toFixed(1)}" y="${y + .5}" width="${(w - 1).toFixed(1)}" height="${h - 1}" rx="3" fill="none" stroke="${C.line}"/>`; continue; }
+    // a week's colour: the average of each checked-in day's strongest side effect
+    const days = {}; checkins().filter((c) => t(c) >= a && t(c) < b).forEach((c) => (days[dayKey(new Date(c.at))] ||= []).push(c));
+    const vals = Object.values(days).map(daySeverity), m = vals.length ? vals.reduce((x, y) => x + y) / vals.length : 0;
+    const lv = m < 0.35 ? 0 : m < 1.25 ? 1 : m < 2.25 ? 2 : 3;
+    out += `<rect x="${xa.toFixed(1)}" y="${y}" width="${w.toFixed(1)}" height="${h}" rx="3" fill="${C.heat[lv]}"/>`;
   }
-  const peak = Math.max(...past.filter((v) => v != null), ...future.filter((v) => v != null), 1);
-  sized(el, {
-    padding: [8, 6, 0, 0],
-    scales: { x: { time: true }, y: { range: [0, Math.ceil(peak * 1.15)] } },
-    axes: [xAxis(), { ...axisStyle, size: 34 }],
-    legend: { show: false },
-    cursor: { points: { size: 8, fill: "#E58AC4", stroke: "#1C1830", width: 2 }, y: false, drag: { x: false, y: false } },
-    series: [{},
-      { stroke: "#E58AC4", width: 2, fill: "rgb(229 138 196 / .12)", points: { show: false } },
-      { stroke: "#E58AC4", width: 1.5, dash: [5, 4], points: { show: false } }],
-    hooks: { draw: [(u) => {
-      const { ctx, bbox } = u, x = u.valToPos(nowMs / 1000, "x", true);
-      if (x < bbox.left || x > bbox.left + bbox.width) return;
-      ctx.save(); ctx.strokeStyle = "#9F97B8"; ctx.lineWidth = devicePixelRatio; ctx.setLineDash([2 * devicePixelRatio, 3 * devicePixelRatio]);
-      ctx.beginPath(); ctx.moveTo(x, bbox.top); ctx.lineTo(x, bbox.top + bbox.height); ctx.stroke();
-      ctx.setLineDash([]); ctx.fillStyle = "#9F97B8"; ctx.font = `${11 * devicePixelRatio}px Inter, sans-serif`;
-      ctx.fillText("now", x + 4 * devicePixelRatio, bbox.top + 11 * devicePixelRatio); ctx.restore();
-    }] },
-    plugins: [tooltip((u, i) => {
-      const v = past[i] ?? future[i]; if (v == null) return "";
-      const d = new Date(xs[i] * 1000);
-      return `${v.toFixed(1)} mg<span class="dim">${fmtDay(d)} ${fmtTime(d)}${xs[i] * 1000 > nowMs ? " · projected" : ""}</span>`;
-    })],
-  }, [xs, past, future]);
+  return out;
 }
-
-// ---------- this week (Today) ----------
-// Mon 00:00 .. next Mon 00:00, local time.
-function weekBounds(ms = Date.now()) {
-  const d = new Date(ms); d.setHours(0, 0, 0, 0);
-  d.setDate(d.getDate() - ((d.getDay() + 6) % 7));
-  const from = d.getTime(), e = new Date(d); e.setDate(e.getDate() + 7);
-  return [from, e.getTime()];
-}
-// The next shot as planned (same dose, on its due date, or now if late), if it falls inside the week.
-function plannedShot(weekEnd) {
-  const ss = shotStatus();
-  if (!ss) return null;
-  const at = Math.max(ss.due, Date.now());
-  return at < weekEnd ? { at: new Date(at).toISOString(), data: { dose_mg: ss.last.data.dose_mg }, planned: true } : null;
-}
-function weekSeries() {
-  const [from, to] = weekBounds(), nowMs = Date.now(), sh = shots(), plan = plannedShot(to);
-  const withPlan = plan ? [...sh, plan] : sh;
-  const step = 36e5, xs = [], on = [], proj = [], all = [];
-  for (let ms = from; ms <= to; ms += step) {
-    xs.push(ms / 1000);
-    const a = level(ms, sh), p = level(ms, withPlan);
-    on.push(ms <= nowMs ? +a.toFixed(2) : null);
-    proj.push(ms >= nowMs - step ? +p.toFixed(2) : null);
-    all.push(ms <= nowMs ? a : p);
-  }
-  // most recent peak: last local max at or before now; else the first projected one
-  const maxima = [];
-  for (let i = 1; i < all.length - 1; i++)
-    if (all[i] >= all[i - 1] && all[i] > all[i + 1] && all[i] > 0.05) maxima.push({ i, v: all[i], ms: xs[i] * 1000 });
-  let peak = maxima.filter((m) => m.ms <= nowMs).pop() || null; // last real peak, never a projected one
-  if (!peak && sh.length) { // the peak happened before this week: find it after the last real shot
-    const ls = t(sh[sh.length - 1]);
-    for (let ms = ls; ms <= Math.min(nowMs, ls + 4 * DAY); ms += step) {
-      const v = level(ms, sh);
-      if (!peak || v > peak.v) peak = { i: null, v, ms };
+const CHARTS = {
+  // Today: est. on board since the last shot, projected to the next one, side effects per day.
+  week(W) {
+    const win = weekWindow(); if (!win) return "";
+    const L = 24, n = win.n, nowMs = Date.now(), sh = shots();
+    const xs = [], ys = [];
+    for (let ms = win.from; ms <= win.to; ms += 36e5) { xs.push(ms); ys.push(level(ms, sh)); }
+    const peakI = ys.indexOf(Math.max(...ys)), top = Math.max(5, Math.ceil((Math.max(...ys) * 1.12) / 5) * 5);
+    const X = (ms) => L + ((ms - win.from) / (win.to - win.from)) * (W - L), Y = (v) => 110 - (v / top) * 104;
+    const past = [], fut = [];
+    xs.forEach((ms, i) => { if (ms <= nowMs) past.push([X(ms), Y(ys[i])]); if (ms >= nowMs - 36e5) fut.push([X(ms), Y(ys[i])]); });
+    let g = `<defs><linearGradient id="lv" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${C.acc}" stop-opacity=".28"/><stop offset="1" stop-color="${C.acc}" stop-opacity="0"/></linearGradient></defs>`;
+    for (const v of yTicks(0, top, top / 5 > 3 ? 2 : 3).filter((v) => v > 0)) g += `<line x1="${L}" y1="${Y(v)}" x2="${W}" y2="${Y(v)}" stroke="${C.line}"/>${txt(18, Y(v) + 3.5, v, { anchor: "end" })}`;
+    if (past.length > 1) g += `<path d="${path(past)} L${past[past.length - 1][0].toFixed(1)},110 L${L},110 Z" fill="url(#lv)"/><path d="${path(past)}" fill="none" stroke="${C.pri}" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"/>`;
+    if (fut.length > 1) g += `<path d="${path(fut)}" fill="none" stroke="${C.acc}" stroke-width="2" stroke-dasharray="1 5" stroke-linecap="round"/>`;
+    g += `<line x1="${L}" y1="110" x2="${W}" y2="110" stroke="${C.line}"/>`;
+    const nx = X(Math.min(nowMs, win.to)), ny = Y(level(nowMs, sh));
+    g += `<line x1="${nx}" y1="-6" x2="${nx}" y2="136" stroke="${C.pri}" stroke-dasharray="2 3" opacity=".6"/>`;
+    const px = X(xs[peakI]), py = Y(ys[peakI]);
+    g += `<circle cx="${px}" cy="${py}" r="4" fill="${C.pri}"/>${txt(Math.min(Math.max(px, L + 26), W - 26), py - 10, `Peak ${ys[peakI].toFixed(1)}`, { anchor: "middle", weight: 600, fill: C.pri })}`;
+    const ev = ys[ys.length - 1], ey = Y(ev);
+    g += `<circle cx="${W - 5}" cy="${ey}" r="4" fill="${C.card}" stroke="${C.acc}" stroke-width="1.5"/>${txt(W - 5, ey + 18, `${wd(win.to)} ${ev.toFixed(1)}`, { anchor: "end", weight: 600 })}`;
+    g += `<circle cx="${nx}" cy="${ny}" r="6" fill="${C.card}" stroke="${C.pri}" stroke-width="2.5"/>`;
+    const cw = (W - L) / n, today = dayStart(nowMs);
+    for (let k = 0; k < n; k++) {
+      const a = addDays(win.from, k), x = L + k * cw + 1.5, w = cw - 3;
+      if (a > today) g += `<rect x="${(x + .5).toFixed(1)}" y="120.5" width="${(w - 1).toFixed(1)}" height="13" rx="4" fill="none" stroke="${C.line}"/>`;
+      else g += `<rect x="${x.toFixed(1)}" y="120" width="${w.toFixed(1)}" height="14" rx="4" fill="${C.heat[daySeverity(checkins().filter((c) => t(c) >= a && t(c) < addDays(a, 1)))]}"/>`;
+      g += txt(L + k * cw + cw / 2, 152, a === today ? "Today" : wd(a), { anchor: "middle", weight: a === today ? 700 : 400, fill: a === today ? C.text : C.dim });
     }
-  }
-  return { from, to, nowMs, xs, on, proj, all, peak, plan };
-}
-function weekEffects(from) {
-  return [...Array(7)].map((_, k) => {
-    const d0 = new Date(from); d0.setDate(d0.getDate() + k);
-    const key = dayKey(d0), set = new Set(), cis = checkins().filter((c) => dayKey(new Date(c.at)) === key);
-    cis.forEach((c) => (c.data.side_effects || []).forEach((x) => set.add(x)));
-    return { d: d0, fx: [...set], logged: cis.length > 0, future: d0.getTime() > Date.now(), today: key === dayKey(new Date()) };
-  });
-}
-function weekCard() {
-  if (!shots().length) return `<div class="card"><div class="card-head"><h2>This week</h2></div><div class="empty">Log a shot to see your week.</div></div>`;
-  const [from, to] = weekBounds(), plan = plannedShot(to), now = level(Date.now());
-  const days = weekEffects(from);
-  const heat = days.map((x) => {
-    const n = x.fx.length, lvl = Math.min(n, 3);
-    const tip = x.future ? "" : !x.logged ? "No check-in" : n ? x.fx.join(", ") : "No side effects";
-    return `<div class="hd h${x.future ? "f" : x.logged ? lvl : "x"} ${x.today ? "today" : ""}" title="${esc(fmtDay(x.d))}: ${esc(tip)}">
-      <span>${x.d.toLocaleDateString(undefined, { weekday: "short" })}</span></div>`;
-  }).join("");
-  const planNote = plan ? ` Projection assumes your next ${mg(plan.data.dose_mg)} shot ${new Date(plan.at) - Date.now() < 36e5 ? "today" : `on ${new Date(plan.at).toLocaleDateString(undefined, { weekday: "long" })}`}.` : "";
-  return `<div class="card week"><div class="card-head"><h2>This week</h2>
-      <div class="nowbig" title="Estimated ${esc(settings().med.toLowerCase())} on board now">${now.toFixed(1)}<small>mg now</small></div></div>
-    <div id="wk" class="chart sm"></div>
-    <div class="heat">${heat}</div>
-    <div class="legend"><span><i class="ln"></i>Est. on board</span><span><i class="ln dash"></i>Projected</span><span><i class="sq"></i>Side effects</span></div>
-    <div class="note">Estimate from your logged doses (half-life ~5 days, peak ~1 day).${planNote}</div></div>`;
-}
-function drawWeek(el) {
-  if (!el) return;
-  const W = weekSeries(), dpr = devicePixelRatio;
-  const top = Math.max(...W.all, W.peak ? W.peak.v : 0, 1);
-  const label = (ctx, x, y, text, align) => {
-    ctx.font = `600 ${11.5 * dpr}px Inter, sans-serif`; ctx.textAlign = align; ctx.textBaseline = "bottom";
-    const w = ctx.measureText(text).width, px = align === "right" ? x - w - 6 * dpr : align === "center" ? x - w / 2 - 6 * dpr : x - 6 * dpr;
-    ctx.fillStyle = "rgb(20 17 31 / .85)"; ctx.fillRect(px, y - 17 * dpr, w + 12 * dpr, 16 * dpr);
-    ctx.fillStyle = "#F3EEFB"; ctx.fillText(text, x, y - 2.5 * dpr);
-  };
-  const dot = (ctx, x, y) => { ctx.beginPath(); ctx.arc(x, y, 3.5 * dpr, 0, 7); ctx.fillStyle = "#E58AC4"; ctx.fill();
-    ctx.lineWidth = 2 * dpr; ctx.strokeStyle = "#1C1830"; ctx.stroke(); };
-  sized(el, {
-    padding: [22, 6, 6, 0],
-    scales: { x: { time: true, range: [W.from / 1000, W.to / 1000] }, y: { range: [0, Math.ceil(top * 1.2)] } },
-    axes: [{ show: false }, { ...axisStyle, size: 30, space: 30 }],
-    legend: { show: false },
-    cursor: { points: { size: 8, fill: "#E58AC4", stroke: "#1C1830", width: 2 }, y: false, drag: { x: false, y: false } },
-    series: [{},
-      { stroke: "#E58AC4", width: 2, fill: "rgb(229 138 196 / .14)", points: { show: false } },
-      { stroke: "#E58AC4", width: 1.5, dash: [5, 4], points: { show: false } }],
-    hooks: {
-      drawClear: [(u) => { // day columns, today tinted
-        const { ctx, bbox } = u; ctx.save();
-        for (let k = 0; k <= 7; k++) {
-          const x = Math.round(bbox.left + (bbox.width * k) / 7);
-          ctx.fillStyle = "#262142"; ctx.fillRect(x, bbox.top, dpr, bbox.height);
-        }
-        const k = Math.floor((W.nowMs - W.from) / DAY);
-        ctx.fillStyle = "rgb(229 138 196 / .06)";
-        ctx.fillRect(bbox.left + (bbox.width * k) / 7, bbox.top, bbox.width / 7, bbox.height);
-        ctx.restore();
-      }],
-      draw: [(u) => {
-        const { ctx, bbox } = u; ctx.save();
-        const nx = u.valToPos(W.nowMs / 1000, "x", true);
-        ctx.strokeStyle = "#9F97B8"; ctx.lineWidth = dpr; ctx.setLineDash([2 * dpr, 3 * dpr]);
-        ctx.beginPath(); ctx.moveTo(nx, bbox.top); ctx.lineTo(nx, bbox.top + bbox.height); ctx.stroke(); ctx.setLineDash([]);
-        if (W.peak) {
-          const txt = `Peak ${W.peak.v.toFixed(1)}`;
-          if (W.peak.ms >= W.from) {
-            const x = u.valToPos(W.peak.ms / 1000, "x", true), y = u.valToPos(W.peak.v, "y", true);
-            dot(ctx, x, y);
-            const al = x < bbox.left + 40 * dpr ? "left" : x > bbox.left + bbox.width - 40 * dpr ? "right" : "center";
-            label(ctx, al === "left" ? x + 6 * dpr : al === "right" ? x - 6 * dpr : x, y - 6 * dpr, txt, al);
-          } else {
-            label(ctx, bbox.left + 6 * dpr, bbox.top + 2 * dpr, `${txt} · ${new Date(W.peak.ms).toLocaleDateString(undefined, { weekday: "short" })}`, "left");
-          }
-        }
-        const ev = W.all[W.all.length - 1], ex = bbox.left + bbox.width, ey = u.valToPos(ev, "y", true);
-        dot(ctx, ex - 2 * dpr, ey);
-        label(ctx, ex - 8 * dpr, ey - 6 * dpr, `Sun ${ev.toFixed(1)}`, "right");
-        ctx.restore();
-      }],
-    },
-    plugins: [tooltip((u, i) => {
-      const v = W.on[i] ?? W.proj[i]; if (v == null) return "";
-      const d = new Date(W.xs[i] * 1000);
-      return `${v.toFixed(1)} mg<span class="dim">${fmtDay(d)} ${fmtTime(d)}${W.xs[i] * 1000 > W.nowMs ? " · projected" : ""}</span>`;
-    })],
-  }, [W.xs, W.on, W.proj]);
-}
+    return `<svg width="${W}" height="174" viewBox="0 -16 ${W} 174" role="img" aria-label="This week: estimated level ${level(nowMs, sh).toFixed(1)} mg now, peak ${ys[peakI].toFixed(1)} mg, ${ev.toFixed(1)} mg by ${wd(win.to)}">${g}</svg>`;
+  },
+  spark(W) {
+    const ws = weights().filter((w) => t(w) >= Date.now() - 84 * DAY);
+    if (ws.length < 2) return "";
+    W = Math.min(W, 160);
+    const v = ws.map((w) => +w.data.weight), lo = Math.min(...v), hi = Math.max(...v), x0 = t(ws[0]), x1 = t(ws[ws.length - 1]);
+    const pts = ws.map((w) => [((t(w) - x0) / (x1 - x0 || 1)) * W, 4 + (1 - (w.data.weight - lo) / (hi - lo || 1)) * 28]);
+    return `<svg width="${W}" height="36" viewBox="0 0 ${W} 36" aria-hidden="true"><path d="${path(pts)}" fill="none" stroke="${C.blue}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/></svg>`;
+  },
+  weight(W) {
+    const [from, to] = rangeBounds(), ws = weights().filter((w) => t(w) >= from - DAY);
+    if (!ws.length) return "";
+    const L = 28, x0 = Math.min(from, t(ws[0])), x1 = Math.max(to, t(ws[ws.length - 1]));
+    const v = ws.map((w) => toUnit(w.data.weight)), lo = Math.min(...v), hi = Math.max(...v), pad = Math.max((hi - lo) * 0.08, 1);
+    const ticks = yTicks(lo - pad, hi + pad, 3), y0 = Math.min(lo - pad, ticks[0]), y1 = Math.max(hi + pad, ticks[ticks.length - 1]);
+    const X = (ms) => L + ((ms - x0) / (x1 - x0 || 1)) * (W - L - 8), Y = (val) => 170 - ((val - y0) / (y1 - y0 || 1)) * 164;
+    let g = `<defs><linearGradient id="wa" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${C.blue}" stop-opacity=".22"/><stop offset="1" stop-color="${C.blue}" stop-opacity="0"/></linearGradient></defs>`;
+    for (const p of dosePeriods(x1)) {
+      const a = X(Math.max(p.from, x0)), b = X(Math.min(p.to, x1)); if (b - a < 1) continue;
+      g += `<rect x="${a.toFixed(1)}" y="0" width="${(b - a).toFixed(1)}" height="170" fill="${C.pri}" opacity="${doseOpacity(p.dose)}"/>`;
+      if (b - a > 34) g += txt(a + 5, 163, mg(p.dose), { weight: 600, fill: C.acc });
+    }
+    for (const tv of ticks) g += `<line x1="${L}" y1="${Y(tv)}" x2="${W}" y2="${Y(tv)}" stroke="${C.line}"/>${txt(22, Y(tv) + 3.5, tv, { anchor: "end" })}`;
+    const pts = ws.map((w, i) => [X(t(w)), Y(v[i])]);
+    g += `<path d="${path(pts)} L${pts[pts.length - 1][0].toFixed(1)},170 L${pts[0][0].toFixed(1)},170 Z" fill="url(#wa)"/>`;
+    g += `<path d="${path(pts)}" fill="none" stroke="${C.blue}" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"/>`;
+    if (pts.length <= 40) g += pts.slice(0, -1).map(([x, y]) => `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="3" fill="${C.card}" stroke="${C.blue}" stroke-width="1.5"/>`).join("");
+    const [lx, ly] = pts[pts.length - 1];
+    g += `<circle cx="${lx.toFixed(1)}" cy="${ly.toFixed(1)}" r="6" fill="${C.card}" stroke="${C.blue}" stroke-width="2.5"/>`;
+    g += `<line x1="${L}" y1="170" x2="${W}" y2="170" stroke="${C.line}"/>` + weeklyHeat(x0, x1, X, 178, 12) + monthLabels(x0, x1, X, 208);
+    return `<svg width="${W}" height="214" viewBox="0 0 ${W} 214" role="img" aria-label="Weight over time with dose periods">${g}</svg>`;
+  },
+  dose(W) {
+    const [from] = rangeBounds(), sh = shots(); if (!sh.length) return "";
+    const st = settings(), nowMs = Date.now();
+    const planEnd = st.plan_dose && st.plan_date ? new Date(st.plan_date + "T00:00").getTime() + 14 * DAY : 0;
+    const x0 = Math.max(from, t(sh[0])), x1 = Math.max(nowMs + 28 * DAY, Math.min(planEnd, nowMs + 120 * DAY));
+    const all = [...sh, ...plannedShots(x1)], L = 28;
+    const X = (ms) => L + ((ms - x0) / (x1 - x0)) * (W - L - 6);
+    const buckets = [];
+    for (let a = dayStart(x0); a < x1; a = addDays(a, 7)) {
+      const b = Math.min(addDays(a, 7), x1); let mn = Infinity, mx = 0, sum = 0, n = 0;
+      for (let ms = a; ms < b; ms += 3 * 36e5) { const v = level(ms, ms <= nowMs ? sh : all); mn = Math.min(mn, v); mx = Math.max(mx, v); sum += v; n++; }
+      if (n) buckets.push({ x: X((a + b) / 2), mn, mx, avg: sum / n, past: a <= nowMs });
+    }
+    const top = Math.max(5, Math.ceil((Math.max(...buckets.map((b) => b.mx), 1) * 1.1) / 5) * 5), Y = (v) => 150 - (v / top) * 132;
+    let g = "";
+    for (const p of dosePeriods(x1, all)) {
+      const a = X(Math.max(p.from, x0)), b = X(Math.min(p.to, x1)); if (b - a < 1) continue;
+      g += p.planned && p.dose !== +sh[sh.length - 1].data.dose_mg
+        ? `<rect x="${a.toFixed(1)}" y="0" width="${(b - a).toFixed(1)}" height="150" fill="${C.green}" opacity=".12"/>${b - a > 22 ? txt(a + 5, 14, p.dose, { weight: 600, fill: C.green }) : ""}`
+        : `<rect x="${a.toFixed(1)}" y="0" width="${(b - a).toFixed(1)}" height="150" fill="${C.pri}" opacity="${doseOpacity(p.dose)}"/>${b - a > 22 ? txt(a + 5, 14, b - a > 44 ? mg(p.dose) : p.dose, { weight: 600, fill: C.acc }) : ""}`;
+    }
+    for (const v of yTicks(0, top, 2).filter((v) => v > 0)) g += `<line x1="${L}" y1="${Y(v)}" x2="${W}" y2="${Y(v)}" stroke="${C.line}"/>${txt(22, Y(v) + 3.5, v, { anchor: "end" })}`;
+    const band = (list, op) => list.length > 1 ? `<path d="${path(list.map((b) => [b.x, Y(b.mx)]))} ${list.slice().reverse().map((b) => `L${b.x.toFixed(1)},${Y(b.mn).toFixed(1)}`).join(" ")} Z" fill="${C.acc}" opacity="${op}"/>` : "";
+    const past = buckets.filter((b) => b.past), fut = buckets.filter((b, i) => !b.past || (buckets[i + 1] && !buckets[i + 1].past));
+    g += band(past, .35) + band(fut, .14);
+    if (past.length > 1) g += `<path d="${path(past.map((b) => [b.x, Y(b.avg)]))}" fill="none" stroke="${C.pri}" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>`;
+    if (fut.length > 1) g += `<path d="${path(fut.map((b) => [b.x, Y(b.avg)]))}" fill="none" stroke="${C.acc}" stroke-width="2" stroke-dasharray="1 5" stroke-linecap="round"/>`;
+    const nx = X(nowMs), lp = past[past.length - 1];
+    g += `<line x1="${nx}" y1="20" x2="${nx}" y2="172" stroke="${C.pri}" stroke-dasharray="2 3" opacity=".6"/>`;
+    if (lp) g += `<circle cx="${lp.x.toFixed(1)}" cy="${Y(lp.avg).toFixed(1)}" r="5" fill="${C.card}" stroke="${C.pri}" stroke-width="2.5"/>`;
+    g += `<line x1="${L}" y1="150" x2="${W}" y2="150" stroke="${C.line}"/>` + weeklyHeat(x0, x1, X, 158, 12) + monthLabels(x0, x1, X, 188);
+    return `<svg width="${W}" height="194" viewBox="0 0 ${W} 194" role="img" aria-label="Estimated medication on board by week, with dose steps">${g}</svg>`;
+  },
+};
 
-// ---------- log sheet ----------
+// ---------- log sheets ----------
 function openSheet(kind, id) {
   const e = id ? S.entries.find((x) => x.id === id) : null;
+  if (kind === "shot") return openShot(e);
   const d = e ? e.data : {};
   const at = e ? new Date(e.at) : new Date();
-  const title = { shot: "Shot", weight: "Weight", checkin: "Check-in" }[kind];
-  let body = "";
-  if (kind === "shot") {
-    const last = shots().pop(), sugg = nextSite();
-    const dose = d.dose_mg ?? (last ? last.data.dose_mg : 2.5);
-    body = `
-      <div class="field"><span>Dose</span><div class="chips" data-pick="dose_mg">${DOSES.map((v) => `<button type="button" class="chip ${+dose === v ? "on" : ""}" data-v="${v}">${v} mg</button>`).join("")}</div></div>
-      <div class="field"><span>Site ${!e && last ? `<span>last: ${esc(last.data.site || "–")}</span>` : ""}</span>
-        <div class="sites" data-pick="site">${SITES.map((s) => `<button type="button" class="chip ${(d.site || (!e && sugg)) === s ? "on" : ""} ${!e && s === sugg ? "sugg" : ""}" data-v="${s}">${s}</button>`).join("")}</div></div>`;
-  } else if (kind === "weight") {
+  const title = { weight: "Weight", checkin: "Check-in" }[kind];
+  let body;
+  if (kind === "weight") {
     const last = weights().pop();
     const v = d.weight ? toUnit(d.weight).toFixed(1) : last ? toUnit(last.data.weight).toFixed(1) : "";
-    body = `<label class="field"><span>Weight <span>${unit()}</span></span><input class="big" name="weight" type="number" inputmode="decimal" step="0.1" min="50" max="900" value="${v}" required></label>`;
+    body = `<label class="field"><span>Weight <em>${unit()}</em></span><input class="big" name="weight" type="number" inputmode="decimal" step="0.1" min="50" max="900" value="${v}" required></label>`;
   } else {
     const scale = (name, labels) => `<div class="scale" data-pick="${name}">${labels.map((l, i) => `<button type="button" class="chip ${d[name] === i + 1 ? "on" : ""}" data-v="${i + 1}">${l}</button>`).join("")}</div>`;
+    const sev = d.severity || {};
     body = `
       <div class="field"><span>Feeling</span>${scale("feeling", FEEL)}</div>
       <div class="field"><span>Energy</span>${scale("energy", ENERGY)}</div>
       <div class="field"><span>Appetite</span>${scale("appetite", APPETITE)}</div>
-      <div class="field"><span>Side effects</span><div class="chips" data-multi="side_effects">${EFFECTS.map((s) => `<button type="button" class="chip ${(d.side_effects || []).includes(s) ? "on" : ""}" data-v="${s}">${s}</button>`).join("")}</div></div>
-      <div class="row2"><label class="field"><span>Protein <span>g</span></span><input name="protein_g" type="number" inputmode="numeric" min="0" max="500" value="${d.protein_g ?? ""}"></label>
-        <label class="field"><span>Water <span>oz</span></span><input name="water_oz" type="number" inputmode="numeric" min="0" max="500" value="${d.water_oz ?? ""}"></label></div>`;
+      <div class="field"><span>Side effects <em>tap again for stronger</em></span><div class="chips" data-sev>${EFFECTS.map((s) => {
+        const lv = (d.side_effects || []).includes(s) ? sev[s] || 1 : 0;
+        return `<button type="button" class="chip sev${lv}" data-v="${s}" data-l="${lv}">${s}${lv ? ` · ${SEV[lv]}` : ""}</button>`;
+      }).join("")}</div></div>
+      <div class="row2"><label class="field"><span>Protein <em>g</em></span><input name="protein_g" type="number" inputmode="numeric" min="0" max="500" value="${d.protein_g ?? ""}"></label>
+        <label class="field"><span>Water <em>oz</em></span><input name="water_oz" type="number" inputmode="numeric" min="0" max="500" value="${d.water_oz ?? ""}"></label></div>`;
   }
-  const sheet = $("#sheet");
-  sheet.innerHTML = `<form class="panel" id="logform" data-kind="${kind}" ${e ? `data-id="${e.id}"` : ""}>
+  showSheet(`<form class="panel" id="logform" data-kind="${kind}" ${e ? `data-id="${e.id}"` : ""}>
     <div class="grab"></div>
     <div class="head"><h2>${e ? "Edit " + title.toLowerCase() : title}</h2><button type="button" class="x" data-close aria-label="Close">${icon("close")}</button></div>
     ${body}
     <div class="row2 wn"><label class="field"><span>When</span><input name="at" type="datetime-local" value="${inputDT(at)}" required></label>
       <label class="field"><span>Notes</span><input name="notes" value="${esc(d.notes || "")}" placeholder="optional"></label></div>
-    <div class="foot">${e ? `<button type="button" class="btn danger" data-del>Delete</button>` : ""}<button type="button" class="btn" data-close>Cancel</button><button class="btn primary">Save</button></div>
-  </form>`;
-  sheet.hidden = false;
-  history.pushState({ sheet: 1 }, "");
-  const big = $("input.big", sheet);
-  if (big && !e) setTimeout(() => big.select(), 50);
+    <div class="foot">${e ? `<button type="button" class="btn danger" data-del>Delete</button>` : ""}<button type="button" class="btn" data-close>Cancel</button><button class="primary">Save</button></div>
+  </form>`);
+  const bigIn = $("input.big", $("#sheet"));
+  if (bigIn && !e) setTimeout(() => bigIn.select(), 50);
+}
+function syringe(dose) {
+  const c = +settings().vial_mg_ml;
+  if (!c) return `<a href="#settings" data-close>Add your vial strength</a> to see mL and syringe units`;
+  const ml = dose / c;
+  return `At ${c} mg/mL → ${ml.toFixed(2)} mL · ${Math.round(ml * 100)} units`;
+}
+function openShot(e) {
+  const d = e ? e.data : {}, st = settings(), last = shots().pop(), used = siteDays();
+  const dose = +(d.dose_mg ?? (last ? doseAt(Date.now()) : 2.5)), sugg = e ? siteOf(e) : nextSite();
+  const comp = d.compound || st.med;
+  const sites = SITES.map((s) => {
+    const ms = used[s], stt = siteState(ms), dd = ms == null ? "new" : `${daysAgo(ms)}d`;
+    const on = s === sugg;
+    return `<button type="button" class="opt site ${on ? "on" : ""}" data-v="${s}">${s}<span style="color:${on ? "#1D0F20" : stt.color}">${!e && s === nextSite() ? `Next · ${dd}` : dd}</span></button>`;
+  }).join("");
+  showSheet(`<form class="full" id="shotform" ${e ? `data-id="${e.id}"` : ""}>
+    <header class="fhead"><button type="button" class="link" data-close>Cancel</button><h1>${e ? "Edit shot" : "Log a shot"}</h1>
+      ${e ? `<button type="button" class="link danger" data-del>Delete</button>` : "<span></span>"}</header>
+    <label class="field"><span>Compound</span><select name="compound">${[...new Set([...COMPOUNDS, comp])].map((c) => `<option ${c === comp ? "selected" : ""}>${esc(c)}</option>`).join("")}</select></label>
+    <fieldset class="field"><legend>Dose (mg)</legend>
+      <div class="grid3" data-pick="dose_mg">${DOSES.map((v) => `<button type="button" class="opt ${dose === v ? "on" : ""}" data-v="${v}">${v}</button>`).join("")}</div>
+      <p class="dim s13" id="syr">${syringe(dose)}</p></fieldset>
+    <fieldset class="field"><legend>Injection site</legend><div class="grid2" data-pick="site">${sites}</div></fieldset>
+    <div class="row2"><label class="field"><span>When</span><input name="at" type="datetime-local" value="${inputDT(e ? new Date(e.at) : new Date())}" required></label>
+      ${e ? "<span></span>" : `<label class="field"><span>Weight (${unit()})</span><input name="weight" type="number" inputmode="decimal" step="0.1" min="50" max="900" placeholder="Optional"></label>`}</div>
+    <label class="field"><span>Notes</span><textarea name="notes" rows="3" placeholder="How are you feeling?">${esc(d.notes || "")}</textarea></label>
+    <button class="primary big">Save shot</button>
+  </form>`, true);
+}
+function showSheet(html, full = false) {
+  const sheet = $("#sheet");
+  sheet.className = "sheet" + (full ? " is-full" : "");
+  sheet.innerHTML = html; sheet.hidden = false;
+  if (!history.state?.sheet) history.pushState({ sheet: 1 }, "");
 }
 function closeSheet(fromPop = false) {
   const sheet = $("#sheet");
@@ -721,40 +743,67 @@ function closeSheet(fromPop = false) {
 function submitLog(form) {
   const kind = form.dataset.kind, fd = new FormData(form), data = {};
   form.querySelectorAll("[data-pick]").forEach((g) => { const on = $(".chip.on", g); if (on) data[g.dataset.pick] = isNaN(+on.dataset.v) ? on.dataset.v : +on.dataset.v; });
-  form.querySelectorAll("[data-multi]").forEach((g) => { data[g.dataset.multi] = [...g.querySelectorAll(".chip.on")].map((c) => c.dataset.v); });
+  const sevs = [...form.querySelectorAll("[data-sev] .chip")].filter((c) => +c.dataset.l > 0);
+  if (kind === "checkin") {
+    data.side_effects = sevs.map((c) => c.dataset.v);
+    if (sevs.some((c) => +c.dataset.l > 1)) data.severity = Object.fromEntries(sevs.map((c) => [c.dataset.v, +c.dataset.l]));
+  }
   for (const [k, v] of fd) {
     if (k === "at" || v === "") continue;
     data[k] = k === "notes" ? v.trim() : +v;
   }
   if (!data.notes) delete data.notes;
   if (kind === "weight") data.weight = +fromUnit(data.weight).toFixed(2);
-  if (kind === "shot" && !data.dose_mg) { toast("Pick a dose"); return; }
   const id = form.dataset.id || uid();
   saveEntry({ id, kind, at: localISO(new Date(fd.get("at"))), data });
   closeSheet();
-  toast(form.dataset.id ? "Updated" : `${({ shot: "Shot", weight: "Weight", checkin: "Check-in" })[kind]} logged`);
+  toast(form.dataset.id ? "Updated" : `${({ weight: "Weight", checkin: "Check-in" })[kind]} logged`);
+}
+function submitShot(form) {
+  const fd = new FormData(form), pick = (n) => { const on = $(`[data-pick="${n}"] .opt.on`, form); return on && on.dataset.v; };
+  const dose = +pick("dose_mg");
+  if (!dose) return toast("Pick a dose");
+  const at = localISO(new Date(fd.get("at")));
+  const data = { dose_mg: dose, site: pick("site") || undefined, compound: fd.get("compound") };
+  if (+settings().vial_mg_ml) data.ml = +(dose / +settings().vial_mg_ml).toFixed(3);
+  const notes = (fd.get("notes") || "").trim(); if (notes) data.notes = notes;
+  if (!data.site) delete data.site;
+  saveEntry({ id: form.dataset.id || uid(), kind: "shot", at, data });
+  const w = fd.get("weight");
+  if (w) saveEntry({ id: uid(), kind: "weight", at, data: { weight: +fromUnit(+w).toFixed(2) } });
+  closeSheet();
+  toast(form.dataset.id ? "Updated" : "Shot logged");
 }
 function chooser() {
-  const sheet = $("#sheet");
-  sheet.innerHTML = `<div class="panel"><div class="grab"></div>
+  showSheet(`<div class="panel"><div class="grab"></div>
     <div class="head"><h2>Log</h2><button type="button" class="x" data-close aria-label="Close">${icon("close")}</button></div>
-    <div class="quick">
-      <button class="qbtn" data-log="shot">${icon("shot")} Shot</button>
-      <button class="qbtn" data-log="weight">${icon("weight")} Weight</button>
-      <button class="qbtn" data-log="checkin">${icon("checkin")} Check-in</button></div></div>`;
-  sheet.hidden = false;
-  history.pushState({ sheet: 1 }, "");
+    <div class="choose">
+      <button class="qbtn" data-log="shot">${icon("shot")}<span>Shot</span></button>
+      <button class="qbtn" data-log="weight">${icon("weight")}<span>Weight</span></button>
+      <button class="qbtn" data-log="checkin">${icon("checkin")}<span>Check-in</span></button></div></div>`);
+}
+function moreMenu() {
+  showSheet(`<div class="panel"><div class="grab"></div>
+    <div class="head"><h2>More</h2><button type="button" class="x" data-close aria-label="Close">${icon("close")}</button></div>
+    <ul class="menu">
+      <li><a href="#history" data-close>${icon("history")}History</a></li>
+      <li><a href="#settings" data-close>${icon("settings")}Settings</a></li>
+      <li><button data-log="weight">${icon("weight")}Log weight</button></li>
+      <li><button data-log="checkin">${icon("checkin")}Daily check-in</button></li>
+    </ul></div>`);
 }
 
 // ---------- events ----------
 document.addEventListener("click", (ev) => {
   const el = ev.target.closest("button, a, li[data-edit]");
   if (!el) { if (ev.target.id === "sheet") closeSheet(); return; }
+  if (el.matches("a[data-close]")) { const h = el.getAttribute("href"); closeSheet(); setTimeout(() => { location.hash = h; }, 0); ev.preventDefault(); return; }
   if (el.matches("[data-close]")) return closeSheet();
   if (el.matches("[data-add]")) { ev.preventDefault(); return chooser(); }
+  if (el.matches("[data-more]")) { ev.preventDefault(); return moreMenu(); }
   if (el.dataset.log) {
     const inSheet = !$("#sheet").hidden;
-    if (inSheet) { $("#sheet").hidden = true; if (history.state?.sheet) history.replaceState(null, ""); }
+    if (inSheet) { $("#sheet").hidden = true; }
     let id = el.dataset.id;
     if (el.dataset.log === "checkin" && !id) {
       const today = checkins().filter((c) => dayKey(new Date(c.at)) === dayKey(new Date())).pop();
@@ -768,14 +817,23 @@ document.addEventListener("click", (ev) => {
     if (confirm("Delete this entry?")) { deleteEntry(id); closeSheet(); toast("Deleted"); }
     return;
   }
-  const pick = el.closest("[data-pick]");
-  if (pick && el.classList.contains("chip")) { // single choice; tapping the chosen one clears it (except dose)
-    const was = el.classList.contains("on");
-    pick.querySelectorAll(".chip").forEach((c) => c.classList.remove("on"));
-    if (!was || pick.dataset.pick === "dose_mg") el.classList.add("on");
+  const sev = el.closest("[data-sev]");
+  if (sev && el.classList.contains("chip")) { // none → mild → moderate → strong → none
+    const lv = (+el.dataset.l + 1) % 4;
+    el.dataset.l = lv; el.className = `chip sev${lv}`;
+    el.textContent = el.dataset.v + (lv ? ` · ${SEV[lv]}` : "");
     return;
   }
-  if (el.closest("[data-multi]") && el.classList.contains("chip")) { el.classList.toggle("on"); return; }
+  const pick = el.closest("[data-pick]");
+  if (pick && (el.classList.contains("chip") || el.classList.contains("opt"))) {
+    const was = el.classList.contains("on");
+    pick.querySelectorAll(".chip, .opt").forEach((c) => c.classList.remove("on"));
+    if (!was || pick.dataset.pick === "dose_mg" || pick.dataset.pick === "site") el.classList.add("on");
+    if (pick.dataset.pick === "dose_mg" && $("#syr")) $("#syr").innerHTML = syringe(+el.dataset.v);
+    if (pick.dataset.pick === "site") pick.querySelectorAll(".opt span").forEach((s) => { s.style.color = ""; });
+    return;
+  }
+  if (el.closest("[data-multi]") && el.classList.contains("opt")) { el.classList.toggle("on"); return; }
   if (el.dataset.rg) { range = el.dataset.rg; return render(); }
   if (el.dataset.hk) { histKind = el.dataset.hk; return render(); }
 });
@@ -783,40 +841,45 @@ document.addEventListener("submit", (ev) => {
   ev.preventDefault();
   const f = ev.target;
   if (f.id === "logform") return submitLog(f);
+  if (f.id === "shotform") return submitShot(f);
   if (f.id === "setform") {
     const fd = new FormData(f), num = (k) => (fd.get(k) === "" ? null : +fd.get(k));
     const ft = num("ft"), inch = num("in");
     const unitNow = fd.get("unit");
     const conv = (v) => (v == null ? null : +(unitNow === "kg" ? v * 2.20462 : v).toFixed(2));
     saveSettings({
-      med: fd.get("med").trim() || "Tirzepatide", interval: num("interval") || 7, unit: unitNow,
+      med: fd.get("med") || "Tirzepatide", interval: num("interval") || 7, unit: unitNow,
+      vial_mg_ml: num("vial_mg_ml"), plan_dose: num("plan_dose"), plan_date: fd.get("plan_date") || null,
       height_in: ft ? ft * 12 + (inch || 0) : null,
       start_weight: conv(num("start_weight")), goal: conv(num("goal")), start_date: fd.get("start_date") || null,
-      sites: [...f.querySelectorAll('[data-multi="sites"] .chip.on')].map((c) => c.dataset.v),
+      sites: [...f.querySelectorAll('[data-multi="sites"] .opt.on')].map((c) => c.dataset.v),
     });
     toast("Saved");
   }
 });
 document.addEventListener("keydown", (ev) => { if (ev.key === "Escape") closeSheet(); });
 window.addEventListener("popstate", () => closeSheet(true));
-// #route or #route?log=shot (manifest shortcuts)
+const ROUTES = ["today", "trends", "sites", "history", "settings"];
+// #route or #route?log=shot (manifest shortcuts); #progress is the old name of #trends
 function readHash() {
-  const [r, q] = location.hash.slice(1).split("?");
+  let [r, q] = location.hash.slice(1).split("?");
+  if (r === "progress") r = "trends";
   const log = new URLSearchParams(q || "").get("log");
   if (log && ["shot", "weight", "checkin"].includes(log)) { history.replaceState(null, "", "#" + (r || "today")); setTimeout(() => openSheet(log), 0); }
-  return ["today", "progress", "history", "settings"].includes(r) ? r : "today";
+  return ROUTES.includes(r) ? r : "today";
 }
 window.addEventListener("hashchange", () => { route = readHash(); closeSheet(true); render(); window.scrollTo(0, 0); });
 window.addEventListener("online", flush);
 document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") pull(); });
-let rz; window.addEventListener("resize", () => { clearTimeout(rz); rz = setTimeout(render, 150); });
+let rz, lastW = innerWidth;
+window.addEventListener("resize", () => { if (innerWidth === lastW) return; lastW = innerWidth; clearTimeout(rz); rz = setTimeout(render, 150); });
 
 // ---------- boot ----------
 function boot() {
-  const nav = [["today", "Today"], ["progress", "Progress"], ["history", "History"], ["settings", "Settings"]]
-    .map(([r, l]) => `<a href="#${r}" data-r="${r}">${icon(r)}<span class="nl">${l}</span></a>`).join("")
-    + `<a href="#" class="add" data-add>${icon("plus")}<span class="nl">Log</span></a>`;
-  $("#nav").innerHTML = nav;
+  const tab = (r, l) => `<a href="#${r}" data-r="${r}">${icon(r)}<span>${l}</span></a>`;
+  $("#nav").innerHTML = tab("today", "Today") + tab("trends", "Trends")
+    + `<a href="#" class="add" data-add aria-label="Log">${icon("plus")}</a>`
+    + tab("sites", "Sites") + `<a href="#" data-more>${icon("more")}<span>More</span></a>`;
   loadLocal(); route = readHash(); render(); syncBadge(); pull();
   if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(() => {});
 }
