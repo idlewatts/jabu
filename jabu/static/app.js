@@ -16,7 +16,7 @@ const DAY = 864e5;
 const LS = { cache: "jabu.cache.v1", queue: "jabu.queue.v1" };
 
 const I = {
-  today: '<path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V21h14V9.5"/>',
+  today: '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1.2" fill="currentColor"/>',
   progress: '<path d="M3 3v18h18"/><path d="m7 15 4-4 3 3 6-6"/>',
   history: '<path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l3 2"/>',
   settings: '<path d="M4 6h9M17 6h3M4 12h3M11 12h9M4 18h11M19 18h1"/><circle cx="15" cy="6" r="2"/><circle cx="9" cy="12" r="2"/><circle cx="17" cy="18" r="2"/>',
@@ -113,13 +113,24 @@ function shotStatus() {
   const due = t(last) + settings().interval * DAY;
   return { last, due, days: relDays(due) };
 }
+// Sites in the rotation (Settings → Injection sites); all six when none are picked.
+const rotation = () => { const on = settings().sites; return Array.isArray(on) && on.length ? SITES.filter((s) => on.includes(s)) : SITES; };
 function nextSite() {
-  const sh = shots();
-  const lastUse = Object.fromEntries(SITES.map((s) => [s, -1]));
+  const sh = shots(), sites = rotation();
+  const lastUse = Object.fromEntries(sites.map((s) => [s, -1]));
   sh.forEach((s, i) => { if (s.data.site in lastUse) lastUse[s.data.site] = i; });
   const lastSite = sh.length ? sh[sh.length - 1].data.site : null;
-  // least recently used, but never the same side twice in a row
-  return SITES.filter((s) => s !== lastSite).sort((a, b) => lastUse[a] - lastUse[b])[0];
+  // the site used least recently (never-used first, in list order), never the one used last time
+  const pool = sites.length > 1 ? sites.filter((s) => s !== lastSite) : sites;
+  return [...pool].sort((a, b) => lastUse[a] - lastUse[b])[0];
+}
+// Week of treatment, counting the week of the start date (or first shot) as week 1.
+function treatmentWeek() {
+  const st = settings(), first = shots()[0];
+  const start = st.start_date ? new Date(st.start_date + "T00:00").getTime() : first ? t(first) : null;
+  if (start == null) return null;
+  const a = new Date(start); a.setHours(0, 0, 0, 0);
+  return Math.max(1, Math.floor((Date.now() - a) / (7 * DAY)) + 1);
 }
 function weightStats() {
   const ws = weights(), st = settings();
@@ -237,27 +248,33 @@ function render() {
   document.querySelectorAll(".nav a[data-r]").forEach((a) => a.classList.toggle("on", a.dataset.r === route));
   const v = $("#view");
   v.innerHTML = { today: viewToday, progress: viewProgress, history: viewHistory, settings: viewSettings }[route]();
-  if (route === "today") drawJabul($("#lvl"), Date.now() - 14 * DAY, Date.now() + 7 * DAY, true);
+  if (route === "today") drawWeek($("#wk"));
   if (route === "progress") {
     const [from, to] = rangeBounds();
     drawWeight($("#wchart"), from, to);
-    drawJabul($("#lchart"), from, to);
+    drawLevel($("#lchart"), from, to);
   }
 }
 
-function statCell(l, v, s = "", cls = "") {
-  return `<div class="stat ${cls}"><div class="l">${l}</div><div class="v">${v}</div><div class="s">${s}</div></div>`;
+function statCell(l, v, s = "", cls = "", tag = "") {
+  return `<div class="stat ${cls}"><div class="l">${l}${tag ? `<span class="tag">${tag}</span>` : ""}</div><div class="v">${v}</div><div class="s">${s}</div></div>`;
 }
 
+function doseCell() {
+  const p = dosePeriods().pop();
+  if (!p) return statCell("Dose", "–", "No shots yet");
+  const wk = Math.floor((Date.now() - p.from) / (7 * DAY)) + 1;
+  return statCell("Dose", `${+p.dose}<small>mg</small>`, `week ${wk} at this dose · ${p.n} shot${p.n > 1 ? "s" : ""}`);
+}
 function viewToday() {
   const ss = shotStatus(), ws = weightStats(), st = settings();
   let due = statCell("Next shot", "–", "No shots yet");
   if (ss) {
     const d = ss.days, when = new Date(ss.due);
     const v = d === 0 ? "Today" : d === 1 ? "Tomorrow" : d < 0 ? `${-d}d late` : `in ${d}d`;
-    due = statCell("Next shot", v, `${fmtDay(when)} · ${mg(ss.last.data.dose_mg)}`, d <= 0 ? (d < 0 ? "late" : "due") : "");
+    const wk = treatmentWeek();
+    due = statCell("Next shot", v, `${fmtDay(when)} · ${mg(ss.last.data.dose_mg)}`, d <= 0 ? (d < 0 ? "late" : "due") : "", wk ? `Week ${wk}` : "");
   }
-  const lv = level(Date.now());
   const wcell = ws
     ? statCell("Weight", `${w1(ws.cur)}<small>${unit()}</small>`,
         ws.prev != null ? `${sign(toUnit(ws.cur - ws.prev))} since last` : fmtShort(new Date(ws.last.at)))
@@ -269,16 +286,14 @@ function viewToday() {
 
   const recent = [...S.entries].sort((a, b) => t(b) - t(a)).slice(0, 6);
   return `
-  <div class="card stats">${due}${wcell}${lost}${statCell("In system", `${lv.toFixed(1)}<small>mg</small>`, "estimate")}</div>
+  <div class="card stats">${due}${wcell}${lost}${doseCell()}</div>
   <div class="quick">
     <button class="qbtn" data-log="shot">${icon("shot")} Shot ${ss ? `<span class="q2">${esc(nextSite())}</span>` : ""}</button>
     <button class="qbtn" data-log="weight">${icon("weight")} Weight</button>
     <button class="qbtn" data-log="checkin" ${today ? `data-id="${today.id}"` : ""}>${icon("checkin")} ${today ? "Today" : "Check-in"} ${today ? `<span class="q2">${FEEL[today.data.feeling - 1] || "edit"}</span>` : ""}</button>
   </div>
   <div class="grid cols-2">
-    <div class="card"><div class="card-head"><h2>Medication level</h2><span class="dim small">14 days back, 7 ahead</span></div>
-      <div id="lvl" class="chart sm"></div>
-      <div class="note">Estimated ${esc(st.med.toLowerCase())} in your system from your logged doses (half-life ~5 days, peak ~1 day).</div></div>
+    ${weekCard()}
     <div class="card"><div class="card-head"><h2>Recent</h2><a href="#history" class="small">All</a></div>
       ${recent.length ? `<ul class="rows">${recent.map(rowHTML).join("")}</ul>` : `<div class="empty">Nothing logged yet. Start with your last shot and a weigh-in.</div>`}</div>
   </div>`;
@@ -406,6 +421,9 @@ function viewSettings() {
       <label class="field"><span>Goal weight <span>${unit()}</span></span><input name="goal" type="number" step="0.1" value="${st.goal ? toUnit(st.goal).toFixed(1) : ""}"></label>
     </div>
     <label class="field"><span>Start date</span><input name="start_date" type="date" value="${esc(st.start_date || "")}"></label>
+    <div class="field"><span>Injection sites <span>in your rotation</span></span>
+      <div class="sites" data-multi="sites">${SITES.map((s) => `<button type="button" class="chip ${rotation().includes(s) ? "on" : ""}" data-v="${s}">${s}</button>`).join("")}</div>
+      <div class="note">Next shot suggests the site you used longest ago, never the same one twice in a row.${shots().length ? ` Next up: <b class="hi">${esc(nextSite())}</b>.` : ""}</div></div>
     <div><button class="btn primary">Save</button></div>
   </form></div>
   <div class="card"><div class="card-head"><h2>Data</h2></div>
@@ -485,7 +503,7 @@ function drawWeight(el, from, to) {
   }, [xs, ys]);
 }
 
-function drawJabul(el, from, to, mini = false) {
+function drawLevel(el, from, to, mini = false) {
   if (!el) return;
   const sh = shots();
   if (!sh.length) { el.outerHTML = `<div class="empty">Log a shot to see this.</div>`; return; }
@@ -521,6 +539,135 @@ function drawJabul(el, from, to, mini = false) {
       return `${v.toFixed(1)} mg<span class="dim">${fmtDay(d)} ${fmtTime(d)}${xs[i] * 1000 > nowMs ? " · projected" : ""}</span>`;
     })],
   }, [xs, past, future]);
+}
+
+// ---------- this week (Today) ----------
+// Mon 00:00 .. next Mon 00:00, local time.
+function weekBounds(ms = Date.now()) {
+  const d = new Date(ms); d.setHours(0, 0, 0, 0);
+  d.setDate(d.getDate() - ((d.getDay() + 6) % 7));
+  const from = d.getTime(), e = new Date(d); e.setDate(e.getDate() + 7);
+  return [from, e.getTime()];
+}
+// The next shot as planned (same dose, on its due date, or now if late), if it falls inside the week.
+function plannedShot(weekEnd) {
+  const ss = shotStatus();
+  if (!ss) return null;
+  const at = Math.max(ss.due, Date.now());
+  return at < weekEnd ? { at: new Date(at).toISOString(), data: { dose_mg: ss.last.data.dose_mg }, planned: true } : null;
+}
+function weekSeries() {
+  const [from, to] = weekBounds(), nowMs = Date.now(), sh = shots(), plan = plannedShot(to);
+  const withPlan = plan ? [...sh, plan] : sh;
+  const step = 36e5, xs = [], on = [], proj = [], all = [];
+  for (let ms = from; ms <= to; ms += step) {
+    xs.push(ms / 1000);
+    const a = level(ms, sh), p = level(ms, withPlan);
+    on.push(ms <= nowMs ? +a.toFixed(2) : null);
+    proj.push(ms >= nowMs - step ? +p.toFixed(2) : null);
+    all.push(ms <= nowMs ? a : p);
+  }
+  // most recent peak: last local max at or before now; else the first projected one
+  const maxima = [];
+  for (let i = 1; i < all.length - 1; i++)
+    if (all[i] >= all[i - 1] && all[i] > all[i + 1] && all[i] > 0.05) maxima.push({ i, v: all[i], ms: xs[i] * 1000 });
+  let peak = maxima.filter((m) => m.ms <= nowMs).pop() || null; // last real peak, never a projected one
+  if (!peak && sh.length) { // the peak happened before this week: find it after the last real shot
+    const ls = t(sh[sh.length - 1]);
+    for (let ms = ls; ms <= Math.min(nowMs, ls + 4 * DAY); ms += step) {
+      const v = level(ms, sh);
+      if (!peak || v > peak.v) peak = { i: null, v, ms };
+    }
+  }
+  return { from, to, nowMs, xs, on, proj, all, peak, plan };
+}
+function weekEffects(from) {
+  return [...Array(7)].map((_, k) => {
+    const d0 = new Date(from); d0.setDate(d0.getDate() + k);
+    const key = dayKey(d0), set = new Set(), cis = checkins().filter((c) => dayKey(new Date(c.at)) === key);
+    cis.forEach((c) => (c.data.side_effects || []).forEach((x) => set.add(x)));
+    return { d: d0, fx: [...set], logged: cis.length > 0, future: d0.getTime() > Date.now(), today: key === dayKey(new Date()) };
+  });
+}
+function weekCard() {
+  if (!shots().length) return `<div class="card"><div class="card-head"><h2>This week</h2></div><div class="empty">Log a shot to see your week.</div></div>`;
+  const [from, to] = weekBounds(), plan = plannedShot(to), now = level(Date.now());
+  const days = weekEffects(from);
+  const heat = days.map((x) => {
+    const n = x.fx.length, lvl = Math.min(n, 3);
+    const tip = x.future ? "" : !x.logged ? "No check-in" : n ? x.fx.join(", ") : "No side effects";
+    return `<div class="hd h${x.future ? "f" : x.logged ? lvl : "x"} ${x.today ? "today" : ""}" title="${esc(fmtDay(x.d))}: ${esc(tip)}">
+      <span>${x.d.toLocaleDateString(undefined, { weekday: "short" })}</span></div>`;
+  }).join("");
+  const planNote = plan ? ` Projection assumes your next ${mg(plan.data.dose_mg)} shot ${new Date(plan.at) - Date.now() < 36e5 ? "today" : `on ${new Date(plan.at).toLocaleDateString(undefined, { weekday: "long" })}`}.` : "";
+  return `<div class="card week"><div class="card-head"><h2>This week</h2>
+      <div class="nowbig" title="Estimated ${esc(settings().med.toLowerCase())} on board now">${now.toFixed(1)}<small>mg now</small></div></div>
+    <div id="wk" class="chart sm"></div>
+    <div class="heat">${heat}</div>
+    <div class="legend"><span><i class="ln"></i>Est. on board</span><span><i class="ln dash"></i>Projected</span><span><i class="sq"></i>Side effects</span></div>
+    <div class="note">Estimate from your logged doses (half-life ~5 days, peak ~1 day).${planNote}</div></div>`;
+}
+function drawWeek(el) {
+  if (!el) return;
+  const W = weekSeries(), dpr = devicePixelRatio;
+  const top = Math.max(...W.all, W.peak ? W.peak.v : 0, 1);
+  const label = (ctx, x, y, text, align) => {
+    ctx.font = `600 ${11.5 * dpr}px Inter, sans-serif`; ctx.textAlign = align; ctx.textBaseline = "bottom";
+    const w = ctx.measureText(text).width, px = align === "right" ? x - w - 6 * dpr : align === "center" ? x - w / 2 - 6 * dpr : x - 6 * dpr;
+    ctx.fillStyle = "rgb(20 17 31 / .85)"; ctx.fillRect(px, y - 17 * dpr, w + 12 * dpr, 16 * dpr);
+    ctx.fillStyle = "#F3EEFB"; ctx.fillText(text, x, y - 2.5 * dpr);
+  };
+  const dot = (ctx, x, y) => { ctx.beginPath(); ctx.arc(x, y, 3.5 * dpr, 0, 7); ctx.fillStyle = "#E58AC4"; ctx.fill();
+    ctx.lineWidth = 2 * dpr; ctx.strokeStyle = "#1C1830"; ctx.stroke(); };
+  sized(el, {
+    padding: [22, 6, 6, 0],
+    scales: { x: { time: true, range: [W.from / 1000, W.to / 1000] }, y: { range: [0, Math.ceil(top * 1.2)] } },
+    axes: [{ show: false }, { ...axisStyle, size: 30, space: 30 }],
+    legend: { show: false },
+    cursor: { points: { size: 8, fill: "#E58AC4", stroke: "#1C1830", width: 2 }, y: false, drag: { x: false, y: false } },
+    series: [{},
+      { stroke: "#E58AC4", width: 2, fill: "rgb(229 138 196 / .14)", points: { show: false } },
+      { stroke: "#E58AC4", width: 1.5, dash: [5, 4], points: { show: false } }],
+    hooks: {
+      drawClear: [(u) => { // day columns, today tinted
+        const { ctx, bbox } = u; ctx.save();
+        for (let k = 0; k <= 7; k++) {
+          const x = Math.round(bbox.left + (bbox.width * k) / 7);
+          ctx.fillStyle = "#262142"; ctx.fillRect(x, bbox.top, dpr, bbox.height);
+        }
+        const k = Math.floor((W.nowMs - W.from) / DAY);
+        ctx.fillStyle = "rgb(229 138 196 / .06)";
+        ctx.fillRect(bbox.left + (bbox.width * k) / 7, bbox.top, bbox.width / 7, bbox.height);
+        ctx.restore();
+      }],
+      draw: [(u) => {
+        const { ctx, bbox } = u; ctx.save();
+        const nx = u.valToPos(W.nowMs / 1000, "x", true);
+        ctx.strokeStyle = "#9F97B8"; ctx.lineWidth = dpr; ctx.setLineDash([2 * dpr, 3 * dpr]);
+        ctx.beginPath(); ctx.moveTo(nx, bbox.top); ctx.lineTo(nx, bbox.top + bbox.height); ctx.stroke(); ctx.setLineDash([]);
+        if (W.peak) {
+          const txt = `Peak ${W.peak.v.toFixed(1)}`;
+          if (W.peak.ms >= W.from) {
+            const x = u.valToPos(W.peak.ms / 1000, "x", true), y = u.valToPos(W.peak.v, "y", true);
+            dot(ctx, x, y);
+            const al = x < bbox.left + 40 * dpr ? "left" : x > bbox.left + bbox.width - 40 * dpr ? "right" : "center";
+            label(ctx, al === "left" ? x + 6 * dpr : al === "right" ? x - 6 * dpr : x, y - 6 * dpr, txt, al);
+          } else {
+            label(ctx, bbox.left + 6 * dpr, bbox.top + 2 * dpr, `${txt} · ${new Date(W.peak.ms).toLocaleDateString(undefined, { weekday: "short" })}`, "left");
+          }
+        }
+        const ev = W.all[W.all.length - 1], ex = bbox.left + bbox.width, ey = u.valToPos(ev, "y", true);
+        dot(ctx, ex - 2 * dpr, ey);
+        label(ctx, ex - 8 * dpr, ey - 6 * dpr, `Sun ${ev.toFixed(1)}`, "right");
+        ctx.restore();
+      }],
+    },
+    plugins: [tooltip((u, i) => {
+      const v = W.on[i] ?? W.proj[i]; if (v == null) return "";
+      const d = new Date(W.xs[i] * 1000);
+      return `${v.toFixed(1)} mg<span class="dim">${fmtDay(d)} ${fmtTime(d)}${W.xs[i] * 1000 > W.nowMs ? " · projected" : ""}</span>`;
+    })],
+  }, [W.xs, W.on, W.proj]);
 }
 
 // ---------- log sheet ----------
@@ -645,6 +792,7 @@ document.addEventListener("submit", (ev) => {
       med: fd.get("med").trim() || "Tirzepatide", interval: num("interval") || 7, unit: unitNow,
       height_in: ft ? ft * 12 + (inch || 0) : null,
       start_weight: conv(num("start_weight")), goal: conv(num("goal")), start_date: fd.get("start_date") || null,
+      sites: [...f.querySelectorAll('[data-multi="sites"] .chip.on')].map((c) => c.dataset.v),
     });
     toast("Saved");
   }

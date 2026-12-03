@@ -170,3 +170,27 @@ input:focus, select:focus, textarea:focus { outline: 2px solid var(--primary); o
 .set { display: grid; gap: 12px; max-width: 520px; }
 @media (max-width: 560px) { .stat:last-child:nth-child(odd) { grid-column: span 2; } }
 @media (max-width: 480px) { .row2.wn { grid-template-columns: 1fr; } }
+
+/* header berries, stat tag, this-week card */
+.brand { display: inline-flex; align-items: center; gap: 6px; }
+.brand img { width: 22px; height: 22px; display: block; }
+.stat .l { display: flex; justify-content: space-between; gap: 8px; }
+.stat .l .tag { color: var(--text-hi); font-weight: 600; }
+.nowbig { color: var(--text-hi); font-size: 1.55rem; font-weight: 700; letter-spacing: -.02em; line-height: 1; text-align: right; }
+.nowbig small { font-size: .72rem; color: var(--text-dim); font-weight: 500; margin-left: 4px; letter-spacing: 0; }
+.week .chart.sm { height: 140px; }
+.heat { display: grid; grid-template-columns: repeat(7, 1fr); gap: 3px; margin: 4px 6px 0 30px; }
+.heat .hd { position: relative; height: 26px; border-radius: 6px; display: flex; align-items: center; justify-content: center;
+  font-size: .7rem; color: var(--text-dim); background: var(--card-hi); }
+.heat .h0 { background: color-mix(in srgb, var(--neg) 8%, var(--card-hi)); }
+.heat .h1 { background: color-mix(in srgb, var(--neg) 35%, var(--card-hi)); color: var(--text-hi); }
+.heat .h2 { background: color-mix(in srgb, var(--neg) 65%, var(--card-hi)); color: var(--bg); }
+.heat .h3 { background: var(--neg); color: var(--bg); }
+.heat .hx { background: transparent; border: 1px solid var(--line-soft); }
+.heat .hf { background: transparent; border: 1px dashed var(--line-soft); opacity: .7; }
+.heat .today { outline: 1.5px solid var(--primary); outline-offset: 1px; }
+.legend { display: flex; flex-wrap: wrap; gap: 14px; margin-top: 8px; font-size: .72rem; color: var(--text-dim); }
+.legend span { display: inline-flex; align-items: center; gap: 5px; }
+.legend .ln { width: 14px; height: 0; border-top: 2px solid var(--primary); }
+.legend .ln.dash { border-top-style: dashed; }
+.legend .sq { width: 10px; height: 10px; border-radius: 3px; background: var(--neg); }
