@@ -1,0 +1,18 @@
+# Example: put it behind a reverse proxy with HTTPS (a PWA needs HTTPS to install).
+services:
+  leve:
+    build: .
+    image: leve:local
+    restart: unless-stopped
+    environment:
+      TZ: America/New_York
+      # LEVE_USER_HEADER: Remote-User   # header your auth proxy sets; one tracker per user
+      # LEVE_DEFAULT_USER: me           # used when the header is missing
+    volumes:
+      - ./data:/data
+    ports: ["8080:8080"]
+    read_only: true
+    tmpfs: [/tmp]
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+    mem_limit: 128m
