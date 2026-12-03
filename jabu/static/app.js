@@ -278,7 +278,12 @@ function render() {
   const v = $("#view");
   v.innerHTML = { today: viewToday, trends: viewTrends, sites: viewSites, history: viewHistory, settings: viewSettings }[route]();
   // charts are drawn to the width they actually get
-  v.querySelectorAll("[data-chart]").forEach((el) => { el.innerHTML = CHARTS[el.dataset.chart](el.clientWidth); });
+  hideTip();
+  v.querySelectorAll("[data-chart]").forEach((el) => {
+    const k = el.dataset.chart; delete HV[k];
+    el.innerHTML = CHARTS[k](el.clientWidth);
+    attachHover(el, HV[k]);
+  });
 }
 const card = (body, cls = "") => `<section class="card ${cls}">${body}</section>`;
 const legend = (items) => `<div class="legend">${items.join("")}</div>`;
@@ -323,7 +328,11 @@ function viewToday() {
       <span class="ts ${ws.lost >= 0 ? "good" : ""}">${sign(-toUnit(ws.lost))} since ${fmtShort(ws.startAt)}</span><span data-chart="spark"></span></a>`
     : `<button class="card tile" data-log="weight"><span class="th">Weight</span><span class="tv">–</span><span class="ts">Log a weigh-in</span></button>`;
   const os = onSchedule(), onTime = os.filter(Boolean).length;
-  const dots = os.slice(-26).map((ok) => `<b style="background:${ok ? C.acc : C.orange}"></b>`).join("") + `<b style="background:${C.heat[0]}"></b>`;
+  const sh = shots(), iv = st.interval;
+  const dots = os.map((ok, i) => {
+    const late = i ? Math.round((t(sh[i]) - t(sh[i - 1])) / DAY - iv) : 0;
+    return `<b style="background:${ok ? C.acc : C.orange}" data-tip="${esc(tipLine(`${fmtDay(t(sh[i]))} · ${mg(sh[i].data.dose_mg)}`, ok ? "On time" : `${late} day${late === 1 ? "" : "s"} late`))}"></b>`;
+  }).slice(-26).join("") + (ss ? `<b style="background:${C.heat[0]}" data-tip="${esc(tipLine(`Next: ${fmtDay(ss.due)}`, mg(doseAt(ss.due))))}"></b>` : "");
   const stile = `<div class="card tile"><span class="th">On schedule</span><span class="tv">${big(onTime, `/ ${os.length}`)}</span>
       <span class="ts dim">shots on time</span><div class="dots">${dots}</div></div>`;
   return `<div class="page">${head}${hero}${weekCard}<div class="tiles">${wtile}${stile}</div></div>`;
@@ -423,8 +432,9 @@ function bodyMap(used, rot, next) {
     const color = on ? stt.color : "#4A3A50", lx = side === "L" ? 66 : 244, ex = side === "L" ? (s.includes("arm") ? 89 : x - 15) : (s.includes("arm") ? 221 : x + 15);
     g += `<path d="M${lx} ${ty + 2} L${ex} ${y}" stroke="${C.dim}" stroke-dasharray="2 3" opacity=".7"/>`;
     if (s === next) g += `<circle cx="${x}" cy="${y}" r="19" fill="none" stroke="${C.green}" stroke-width="2"/><circle cx="${x}" cy="${y}" r="24" fill="none" stroke="${C.green}" opacity=".4"/>`;
-    g += `<circle cx="${x}" cy="${y}" r="13" fill="${color}" stroke="${C.card}" stroke-width="2"/>
-      <text x="${x}" y="${y + 4}" text-anchor="middle" font-size="11" font-weight="700" fill="#1D0F20">${on ? (d == null ? "–" : d) : "off"}</text>`;
+    const stip = esc(tipLine(s, !on ? "Not in your rotation" : ms == null ? "Not used yet · ready" : `Last used ${fmtDay(ms)} · ${d} day${d === 1 ? "" : "s"} ago · ${stt.label.toLowerCase()}${s === next ? " · next" : ""}`));
+    g += `<g class="site" data-tip="${stip}"><circle cx="${x}" cy="${y}" r="17" fill="transparent"/><circle cx="${x}" cy="${y}" r="13" fill="${color}" stroke="${C.card}" stroke-width="2"/>
+      <text x="${x}" y="${y + 4}" text-anchor="middle" font-size="11" font-weight="700" fill="#1D0F20">${on ? (d == null ? "–" : d) : "off"}</text></g>`;
     const tx = side === "L" ? 0 : 310, an = side === "L" ? "start" : "end";
     const sub = !on ? "Off" : s === next ? `Next · ${d == null ? "new" : `${d} days`}` : d == null ? "Not used" : `${d} days`;
     g += `<text x="${tx}" y="${ty}" text-anchor="${an}" font-size="12" font-weight="600" fill="${C.text}">${short(s)}</text>
@@ -459,7 +469,7 @@ function effectsByDay(nShots = 4) {
   const top = tot.map((v, d) => [v, d]).sort((a, b) => b[0] - a[0]).slice(0, 2).map(([, d]) => d + 1).sort((a, b) => a - b);
   const lvl = (v) => (v < 0.35 ? 0 : v < 1.25 ? 1 : v < 2.25 ? 2 : 3);
   const cells = fxs.map(([fx, r]) => `<span class="s13">${esc(fx)}</span>${r.map((v, d) =>
-    `<span class="hc" style="background:${C.heat[lvl(v)]}" title="${esc(fx)}, day ${d + 1}: ${["none", "mild", "moderate", "strong"][lvl(v)]}"></span>`).join("")}`).join("");
+    `<span class="hc" style="background:${C.heat[lvl(v)]}" data-tip="${esc(tipLine(`${esc(fx)} · day ${d + 1}`, `${["none", "mild", "moderate", "strong"][lvl(v)]} on average (${v.toFixed(1)} of 3)`))}"></span>`).join("")}`).join("");
   return card(`<div><h2>Side effects by day after shot</h2><p class="dim s13">Average of last ${recent.length} shot${recent.length > 1 ? "s" : ""} · strongest day${top[1] === top[0] + 1 ? `s ${top[0]}–${top[1]}` : `s ${top.join(" and ")}`}</p></div>
     <div class="fxgrid"><span></span>${[...Array(7)].map((_, d) => `<span class="dim s11 c">D${d + 1}</span>`).join("")}${cells}</div>
     ${legend(["None", "Mild", "Moderate", "Strong"].map((l, i) => lgBox(C.heat[i], l)))}`);
@@ -535,6 +545,59 @@ function viewSettings() {
     <p class="fine">${S.entries.length} entries · ${queue.length ? `${queue.length} waiting to sync` : "all synced"}</p>`)}</div>`;
 }
 
+// ---------- tooltips ----------
+// One floating tip for everything: chart scrubbing (HV specs) and any element with data-tip (HTML, escaped).
+const tipEl = Object.assign(document.createElement("div"), { className: "tip", hidden: true });
+document.body.append(tipEl);
+function showTip(html, cx, cy) {
+  tipEl.innerHTML = html; tipEl.hidden = false;
+  const w = tipEl.offsetWidth, h = tipEl.offsetHeight;
+  const left = Math.min(Math.max(cx - w / 2, 8), innerWidth - w - 8);
+  const top = cy - h - 14 < 8 ? cy + 18 : cy - h - 14;
+  tipEl.style.left = left + "px"; tipEl.style.top = top + "px";
+}
+function hideTip() {
+  tipEl.hidden = true;
+  document.querySelectorAll(".hl").forEach((g) => { g.style.display = "none"; });
+  document.querySelectorAll(".tipon").forEach((e) => e.classList.remove("tipon"));
+}
+const HV = {}; // chart name -> { y0, y1, pts: [{ x, y, html, color }] } in SVG units, filled by the generators
+function attachHover(el, spec) {
+  const svg = el.querySelector("svg");
+  if (!spec || !spec.pts.length || !svg) return;
+  el.classList.add("scrub");
+  const g = document.createElementNS("http://www.w3.org/2000/svg", "g");
+  g.setAttribute("class", "hl"); g.style.display = "none"; g.style.pointerEvents = "none";
+  g.innerHTML = `<line y1="${spec.y0}" y2="${spec.y1}" stroke="${C.text}" stroke-opacity=".35"/><circle r="5.5" fill="${C.card}" stroke-width="2.5"/>`;
+  svg.append(g);
+  const [line, dot] = g.children, vb = svg.viewBox.baseVal;
+  const move = (ev) => {
+    if (ev.target.closest("[data-tip]")) { g.style.display = "none"; return; } // a cell with its own tip
+    const r = svg.getBoundingClientRect(), k = vb.width / r.width;
+    const x = (ev.clientX - r.left) * k + vb.x;
+    let p = spec.pts[0];
+    for (const q of spec.pts) if (Math.abs(q.x - x) < Math.abs(p.x - x)) p = q;
+    hideTip();
+    g.style.display = "";
+    line.setAttribute("x1", p.x); line.setAttribute("x2", p.x);
+    dot.setAttribute("cx", p.x); dot.setAttribute("cy", p.y); dot.setAttribute("stroke", p.color || C.pri);
+    showTip(p.html, r.left + (p.x - vb.x) / k, r.top + (p.y - vb.y) / k);
+  };
+  el.addEventListener("pointermove", move);
+  el.addEventListener("pointerdown", move);
+  el.addEventListener("pointerleave", (ev) => { if (ev.pointerType === "mouse") hideTip(); });
+}
+const tipLine = (a, b) => `<b>${a}</b>${b ? `<span>${b}</span>` : ""}`;
+function fxText(list) { // "Nausea (moderate), Fatigue (mild)" for a set of check-ins
+  const m = {};
+  for (const c of list) for (const fx of c.data.side_effects || []) m[fx] = Math.max(m[fx] || 0, sevOf(c, fx));
+  return Object.entries(m).sort((a, b) => b[1] - a[1]).map(([fx, v]) => `${fx} (${SEV[v]})`).join(", ");
+}
+function dayTip(a) {
+  const list = checkins().filter((c) => t(c) >= a && t(c) < addDays(a, 1));
+  return esc(tipLine(fmtDay(a), !list.length ? "No check-in" : fxText(list) || "No side effects"));
+}
+
 // ---------- charts (SVG strings sized to the container width) ----------
 const nice = (v) => { const s = [1, 2, 2.5, 5, 10]; const p = 10 ** Math.floor(Math.log10(v || 1)); return s.map((x) => x * p).find((x) => x >= v) || 10 * p; };
 function yTicks(lo, hi, n = 3) {
@@ -560,7 +623,9 @@ function weeklyHeat(x0, x1, X, y, h) {
     const days = {}; checkins().filter((c) => t(c) >= a && t(c) < b).forEach((c) => (days[dayKey(new Date(c.at))] ||= []).push(c));
     const vals = Object.values(days).map(daySeverity), m = vals.length ? vals.reduce((x, y) => x + y) / vals.length : 0;
     const lv = m < 0.35 ? 0 : m < 1.25 ? 1 : m < 2.25 ? 2 : 3;
-    out += `<rect x="${xa.toFixed(1)}" y="${y}" width="${w.toFixed(1)}" height="${h}" rx="3" fill="${C.heat[lv]}"/>`;
+    const list = checkins().filter((c) => t(c) >= a && t(c) < b);
+    const tip = esc(tipLine(`Week of ${fmtShort(a)}`, !vals.length ? "No check-ins" : `${["No", "Mild", "Moderate", "Strong"][lv]} side effects on average${fxText(list) ? ` · ${fxText(list)}` : ""}`));
+    out += `<rect x="${xa.toFixed(1)}" y="${y}" width="${w.toFixed(1)}" height="${h}" rx="3" fill="${C.heat[lv]}" data-tip="${tip}"/>`;
   }
   return out;
 }
@@ -571,10 +636,17 @@ const CHARTS = {
     const L = 24, n = win.n, nowMs = Date.now(), sh = shots();
     const xs = [], ys = [];
     for (let ms = win.from; ms <= win.to; ms += 36e5) { xs.push(ms); ys.push(level(ms, sh)); }
+    HV.week = { y0: -6, y1: 110, pts: [] };
     const peakI = ys.indexOf(Math.max(...ys)), top = Math.max(5, Math.ceil((Math.max(...ys) * 1.12) / 5) * 5);
     const X = (ms) => L + ((ms - win.from) / (win.to - win.from)) * (W - L), Y = (v) => 110 - (v / top) * 104;
     const past = [], fut = [];
     xs.forEach((ms, i) => { if (ms <= nowMs) past.push([X(ms), Y(ys[i])]); if (ms >= nowMs - 36e5) fut.push([X(ms), Y(ys[i])]); });
+    xs.forEach((ms, i) => {
+      if (i % 2 && i !== peakI) return; // every 2 h, plus the peak itself
+      const proj = ms > nowMs, dfx = fxText(checkins().filter((c) => dayKey(new Date(c.at)) === dayKey(new Date(ms))));
+      HV.week.pts.push({ x: X(ms), y: Y(ys[i]), color: proj ? C.acc : C.pri,
+        html: tipLine(`${ys[i].toFixed(1)} mg${i === peakI ? " · peak" : ""}`, `${fmtDay(ms)} ${fmtTime(ms)}${proj ? " · projected" : ""}${!proj && dfx ? `<br>${esc(dfx)}` : ""}`) });
+    });
     let g = `<defs><linearGradient id="lv" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${C.acc}" stop-opacity=".28"/><stop offset="1" stop-color="${C.acc}" stop-opacity="0"/></linearGradient></defs>`;
     for (const v of yTicks(0, top, top / 5 > 3 ? 2 : 3).filter((v) => v > 0)) g += `<line x1="${L}" y1="${Y(v)}" x2="${W}" y2="${Y(v)}" stroke="${C.line}"/>${txt(18, Y(v) + 3.5, v, { anchor: "end" })}`;
     if (past.length > 1) g += `<path d="${path(past)} L${past[past.length - 1][0].toFixed(1)},110 L${L},110 Z" fill="url(#lv)"/><path d="${path(past)}" fill="none" stroke="${C.pri}" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"/>`;
@@ -591,7 +663,7 @@ const CHARTS = {
     for (let k = 0; k < n; k++) {
       const a = addDays(win.from, k), x = L + k * cw + 1.5, w = cw - 3;
       if (a > today) g += `<rect x="${(x + .5).toFixed(1)}" y="120.5" width="${(w - 1).toFixed(1)}" height="13" rx="4" fill="none" stroke="${C.line}"/>`;
-      else g += `<rect x="${x.toFixed(1)}" y="120" width="${w.toFixed(1)}" height="14" rx="4" fill="${C.heat[daySeverity(checkins().filter((c) => t(c) >= a && t(c) < addDays(a, 1)))]}"/>`;
+      else g += `<rect x="${x.toFixed(1)}" y="120" width="${w.toFixed(1)}" height="14" rx="4" fill="${C.heat[daySeverity(checkins().filter((c) => t(c) >= a && t(c) < addDays(a, 1)))]}" data-tip="${dayTip(a)}"/>`;
       g += txt(L + k * cw + cw / 2, 152, a === today ? "Today" : wd(a), { anchor: "middle", weight: a === today ? 700 : 400, fill: a === today ? C.text : C.dim });
     }
     return `<svg width="${W}" height="174" viewBox="0 -16 ${W} 174" role="img" aria-label="This week: estimated level ${level(nowMs, sh).toFixed(1)} mg now, peak ${ys[peakI].toFixed(1)} mg, ${ev.toFixed(1)} mg by ${wd(win.to)}">${g}</svg>`;
@@ -618,7 +690,12 @@ const CHARTS = {
       if (b - a > 34) g += txt(a + 5, 163, mg(p.dose), { weight: 600, fill: C.acc });
     }
     for (const tv of ticks) g += `<line x1="${L}" y1="${Y(tv)}" x2="${W}" y2="${Y(tv)}" stroke="${C.line}"/>${txt(22, Y(tv) + 3.5, tv, { anchor: "end" })}`;
-    const pts = ws.map((w, i) => [X(t(w)), Y(v[i])]);
+    const pts = ws.map((w, i) => [X(t(w)), Y(v[i])]), per = dosePeriods(x1);
+    HV.weight = { y0: 0, y1: 170, pts: ws.map((w, i) => {
+      const p = per.find((q) => t(w) >= q.from && t(w) < q.to), d = i ? v[i] - v[i - 1] : null;
+      return { x: pts[i][0], y: pts[i][1], color: C.blue, html: tipLine(`${v[i].toFixed(1)} ${unit()}${d != null ? ` · ${sign(d)}` : ""}`,
+        `${fmtDay(t(w))}${p ? ` · on ${mg(p.dose)}` : ""}${w.data.source === "scale" ? " · scale" : ""}`) };
+    }) };
     g += `<path d="${path(pts)} L${pts[pts.length - 1][0].toFixed(1)},170 L${pts[0][0].toFixed(1)},170 Z" fill="url(#wa)"/>`;
     g += `<path d="${path(pts)}" fill="none" stroke="${C.blue}" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"/>`;
     if (pts.length <= 40) g += pts.slice(0, -1).map(([x, y]) => `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="3" fill="${C.card}" stroke="${C.blue}" stroke-width="1.5"/>`).join("");
@@ -638,7 +715,7 @@ const CHARTS = {
     for (let a = dayStart(x0); a < x1; a = addDays(a, 7)) {
       const b = Math.min(addDays(a, 7), x1); let mn = Infinity, mx = 0, sum = 0, n = 0;
       for (let ms = a; ms < b; ms += 3 * 36e5) { const v = level(ms, ms <= nowMs ? sh : all); mn = Math.min(mn, v); mx = Math.max(mx, v); sum += v; n++; }
-      if (n) buckets.push({ x: X((a + b) / 2), mn, mx, avg: sum / n, past: a <= nowMs });
+      if (n) buckets.push({ x: X((a + b) / 2), mn, mx, avg: sum / n, past: a <= nowMs, a, b });
     }
     const top = Math.max(5, Math.ceil((Math.max(...buckets.map((b) => b.mx), 1) * 1.1) / 5) * 5), Y = (v) => 150 - (v / top) * 132;
     let g = "";
@@ -652,6 +729,12 @@ const CHARTS = {
     const band = (list, op) => list.length > 1 ? `<path d="${path(list.map((b) => [b.x, Y(b.mx)]))} ${list.slice().reverse().map((b) => `L${b.x.toFixed(1)},${Y(b.mn).toFixed(1)}`).join(" ")} Z" fill="${C.acc}" opacity="${op}"/>` : "";
     const past = buckets.filter((b) => b.past), fut = buckets.filter((b, i) => !b.past || (buckets[i + 1] && !buckets[i + 1].past));
     g += band(past, .35) + band(fut, .14);
+    const per = dosePeriods(x1, all);
+    HV.dose = { y0: 20, y1: 150, pts: buckets.map((b) => {
+      const p = per.find((q) => (b.a + b.b) / 2 >= q.from && (b.a + b.b) / 2 < q.to), fx = b.past ? fxText(checkins().filter((c) => t(c) >= b.a && t(c) < b.b)) : "";
+      return { x: b.x, y: Y(b.avg), color: b.past ? C.pri : C.acc, html: tipLine(`${b.avg.toFixed(1)} mg avg${p ? ` · ${mg(p.dose)}` : ""}`,
+        `Week of ${fmtShort(b.a)}${b.past ? "" : " · projected"}<br>range ${b.mn.toFixed(1)}–${b.mx.toFixed(1)} mg${fx ? `<br>${esc(fx)}` : ""}`) };
+    }) };
     if (past.length > 1) g += `<path d="${path(past.map((b) => [b.x, Y(b.avg)]))}" fill="none" stroke="${C.pri}" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>`;
     if (fut.length > 1) g += `<path d="${path(fut.map((b) => [b.x, Y(b.avg)]))}" fill="none" stroke="${C.acc}" stroke-width="2" stroke-dasharray="1 5" stroke-linecap="round"/>`;
     const nx = X(nowMs), lp = past[past.length - 1];
@@ -857,7 +940,22 @@ document.addEventListener("submit", (ev) => {
     toast("Saved");
   }
 });
-document.addEventListener("keydown", (ev) => { if (ev.key === "Escape") closeSheet(); });
+document.addEventListener("keydown", (ev) => { if (ev.key === "Escape") { closeSheet(); hideTip(); } });
+// data-tip: hover with a mouse, tap on touch; tapping anywhere else hides it
+function tipFor(el) {
+  hideTip();
+  const r = el.getBoundingClientRect();
+  el.classList.add("tipon");
+  showTip(el.dataset.tip, r.left + r.width / 2, r.top);
+}
+document.addEventListener("pointerover", (ev) => { const el = ev.target.closest("[data-tip]"); if (el && ev.pointerType === "mouse") tipFor(el); });
+document.addEventListener("pointerout", (ev) => { const el = ev.target.closest("[data-tip]"); if (el && ev.pointerType === "mouse" && !el.contains(ev.relatedTarget)) hideTip(); });
+document.addEventListener("pointerdown", (ev) => {
+  const el = ev.target.closest("[data-tip]");
+  if (el) return tipFor(el);
+  if (!ev.target.closest(".scrub")) hideTip();
+});
+window.addEventListener("scroll", () => { if (!tipEl.hidden) hideTip(); }, { passive: true });
 window.addEventListener("popstate", () => closeSheet(true));
 const ROUTES = ["today", "trends", "sites", "history", "settings"];
 // #route or #route?log=shot (manifest shortcuts); #progress is the old name of #trends

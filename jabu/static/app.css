@@ -186,3 +186,13 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .sync:empty { display: none; }
 .sync.pending { background: var(--card); color: var(--orange); } .sync.out { background: var(--danger); color: var(--ink); }
 .banner { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 12px 14px; display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+
+/* interactive charts */
+.tip { position: fixed; z-index: 30; pointer-events: none; background: #2A1E2E; border: 1px solid #4A3550; border-radius: 10px;
+  padding: 7px 10px; font-size: 12px; line-height: 1.35; color: var(--dim); max-width: 240px; box-shadow: 0 8px 24px rgba(0,0,0,.35); }
+.tip b { display: block; color: var(--text); font-size: 13px; font-weight: 600; }
+.scrub { touch-action: pan-y; cursor: crosshair; user-select: none; -webkit-user-select: none; }
+[data-tip] { cursor: pointer; }
+rect[data-tip]:hover, rect.tipon { stroke: var(--text); stroke-width: 1.5; }
+.site:hover circle:nth-child(2), .site.tipon circle:nth-child(2) { stroke: var(--text); }
+.hc[data-tip]:hover, .hc.tipon, .dots b:hover, .dots b.tipon { outline: 1.5px solid var(--text); outline-offset: 1px; }
