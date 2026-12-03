@@ -1,4 +1,4 @@
-"""Leve: a small self-hosted tracker for GLP-1 shots, weight and how you feel.
+"""Jabu: a small self-hosted tracker for GLP-1 shots, weight and how you feel.
 
 The browser is the main client (an installable PWA). Every entry has a client-made id, so writes
 are idempotent upserts and the app can queue them while offline. The server keeps one SQLite file.
@@ -132,10 +132,10 @@ def valid_ts(s) -> bool:
 
 def create_app(data_dir: str | None = None, user_header: str | None = None,
                default_user: str | None = None) -> Starlette:
-    data_dir = data_dir or os.environ.get("LEVE_DATA", "./data")
-    header = (user_header or os.environ.get("LEVE_USER_HEADER", "Remote-User")).lower()
-    fallback = default_user or os.environ.get("LEVE_DEFAULT_USER", "me")
-    store = Store(os.path.join(data_dir, "leve.db"))
+    data_dir = data_dir or os.environ.get("JABU_DATA", "./data")
+    header = (user_header or os.environ.get("JABU_USER_HEADER", "Remote-User")).lower()
+    fallback = default_user or os.environ.get("JABU_DEFAULT_USER", "me")
+    store = Store(os.path.join(data_dir, "jabu.db"))
 
     def user_of(req: Request) -> str:
         u = (req.headers.get(header) or fallback).strip().lower()
@@ -207,7 +207,7 @@ def create_app(data_dir: str | None = None, user_header: str | None = None,
             w.writerow([row[c] for c in cols])
         stamp = datetime.now().strftime("%Y-%m-%d")
         return Response(buf.getvalue(), media_type="text/csv", headers={
-            "Content-Disposition": f'attachment; filename="leve-{stamp}.csv"'})
+            "Content-Disposition": f'attachment; filename="jabu-{stamp}.csv"'})
 
     async def healthz(req: Request):
         store.db.execute("select 1")
@@ -232,8 +232,8 @@ def create_app(data_dir: str | None = None, user_header: str | None = None,
 
 def main() -> None:
     import uvicorn
-    uvicorn.run(create_app(), host=os.environ.get("LEVE_HOST", "0.0.0.0"),
-                port=int(os.environ.get("LEVE_PORT", "8080")), proxy_headers=True, log_level="warning")
+    uvicorn.run(create_app(), host=os.environ.get("JABU_HOST", "0.0.0.0"),
+                port=int(os.environ.get("JABU_PORT", "8080")), proxy_headers=True, log_level="warning")
 
 
 if __name__ == "__main__":

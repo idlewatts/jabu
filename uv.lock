@@ -98,7 +98,7 @@ wheels = [
 ]
 
 [[package]]
-name = "leve"
+name = "jabu"
 version = "0.1.0"
 source = { editable = "." }
 dependencies = [

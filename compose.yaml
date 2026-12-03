@@ -1,13 +1,13 @@
 # Example: put it behind a reverse proxy with HTTPS (a PWA needs HTTPS to install).
 services:
-  leve:
+  jabu:
     build: .
-    image: leve:local
+    image: jabu:local
     restart: unless-stopped
     environment:
       TZ: America/New_York
-      # LEVE_USER_HEADER: Remote-User   # header your auth proxy sets; one tracker per user
-      # LEVE_DEFAULT_USER: me           # used when the header is missing
+      # JABU_USER_HEADER: Remote-User   # header your auth proxy sets; one tracker per user
+      # JABU_DEFAULT_USER: me           # used when the header is missing
     volumes:
       - ./data:/data
     ports: ["8080:8080"]

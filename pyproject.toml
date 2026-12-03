@@ -1,5 +1,5 @@
 [project]
-name = "leve"
+name = "jabu"
 version = "0.1.0"
 description = "Self-hosted GLP-1 (tirzepatide) tracker: shots, weight, how you feel. Installable PWA."
 requires-python = ">=3.11"
@@ -9,14 +9,14 @@ dependencies = ["starlette>=0.41", "uvicorn>=0.32"]
 dev = ["pytest", "httpx>=0.27"]
 
 [project.scripts]
-leve = "leve.app:main"
+jabu = "jabu.app:main"
 
 [build-system]
 requires = ["setuptools>=68"]
 build-backend = "setuptools.build_meta"
 
 [tool.setuptools.packages.find]
-include = ["leve*"]
+include = ["jabu*"]
 
 [tool.setuptools.package-data]
-leve = ["static/**/*"]
+jabu = ["static/**/*"]

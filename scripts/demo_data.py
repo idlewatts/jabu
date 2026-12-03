@@ -1,15 +1,15 @@
 """Fill a data folder with 12 weeks of made-up entries (for screenshots and trying the app).
 
-    python scripts/demo_data.py ./demo-data && LEVE_DATA=./demo-data leve
+    python scripts/demo_data.py ./demo-data && JABU_DATA=./demo-data jabu
 """
 import random
 import sys
 from datetime import datetime, timedelta, timezone
 
-from leve.app import Store
+from jabu.app import Store
 
 random.seed(4)
-store = Store(f"{sys.argv[1] if len(sys.argv) > 1 else './demo-data'}/leve.db")
+store = Store(f"{sys.argv[1] if len(sys.argv) > 1 else './demo-data'}/jabu.db")
 tz = timezone(timedelta(hours=-5))
 start = datetime.now(tz).replace(hour=8, minute=0, second=0, microsecond=0) - timedelta(weeks=12, days=1)
 sites = ["Abdomen L", "Abdomen R", "Thigh L", "Thigh R", "Arm L", "Arm R"]

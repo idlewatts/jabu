@@ -1,4 +1,4 @@
-/* Leve front end: one file, no build step. State lives in memory + localStorage; writes go
+/* Jabu front end: one file, no build step. State lives in memory + localStorage; writes go
    through a queue so logging works offline and syncs when the server is reachable again. */
 "use strict";
 
@@ -13,7 +13,7 @@ const APPETITE = ["None", "Low", "Some", "Normal", "Hungry"];
 // Tirzepatide label PK: half-life ~5 days, peak ~24 h (8-72 h), ~80% bioavailable (subcutaneous).
 const PK = { half: 120, tmax: 24, F: 0.8 };
 const DAY = 864e5;
-const LS = { cache: "leve.cache.v1", queue: "leve.queue.v1" };
+const LS = { cache: "jabu.cache.v1", queue: "jabu.queue.v1" };
 
 const I = {
   today: '<path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V21h14V9.5"/>',
@@ -237,11 +237,11 @@ function render() {
   document.querySelectorAll(".nav a[data-r]").forEach((a) => a.classList.toggle("on", a.dataset.r === route));
   const v = $("#view");
   v.innerHTML = { today: viewToday, progress: viewProgress, history: viewHistory, settings: viewSettings }[route]();
-  if (route === "today") drawLevel($("#lvl"), Date.now() - 14 * DAY, Date.now() + 7 * DAY, true);
+  if (route === "today") drawJabul($("#lvl"), Date.now() - 14 * DAY, Date.now() + 7 * DAY, true);
   if (route === "progress") {
     const [from, to] = rangeBounds();
     drawWeight($("#wchart"), from, to);
-    drawLevel($("#lchart"), from, to);
+    drawJabul($("#lchart"), from, to);
   }
 }
 
@@ -485,7 +485,7 @@ function drawWeight(el, from, to) {
   }, [xs, ys]);
 }
 
-function drawLevel(el, from, to, mini = false) {
+function drawJabul(el, from, to, mini = false) {
   if (!el) return;
   const sh = shots();
   if (!sh.length) { el.outerHTML = `<div class="empty">Log a shot to see this.</div>`; return; }

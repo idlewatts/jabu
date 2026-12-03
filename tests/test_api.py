@@ -1,6 +1,6 @@
 from starlette.testclient import TestClient
 
-from leve.app import create_app
+from jabu.app import create_app
 
 
 def client(tmp_path, **kw):
@@ -56,7 +56,7 @@ def test_settings_export_and_shell(tmp_path):
     csv = c.get("/api/export.csv").text
     assert "212.4" in csv and "Nausea; Burps" in csv
     r = c.get("/")
-    assert "Content-Security-Policy" in r.headers and "<title>Leve</title>" in r.text
+    assert "Content-Security-Policy" in r.headers and "<title>Jabu</title>" in r.text
     assert c.get("/sw.js").headers["content-type"].startswith("text/javascript")
-    assert c.get("/manifest.webmanifest").json()["short_name"] == "Leve"
+    assert c.get("/manifest.webmanifest").json()["short_name"] == "Jabu"
     assert c.get("/healthz").text == "ok"

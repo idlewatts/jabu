@@ -1,4 +1,4 @@
-# Leve
+# Jabu
 
 A small, self-hosted tracker for GLP-1 treatment (built around tirzepatide): shots, weight and how you feel.
 It installs as an app on Android/iOS/desktop (PWA) and keeps working offline: entries are saved on the device
@@ -22,7 +22,7 @@ or for development:
 
     uv venv && uv pip install -e '.[dev]'
     python scripts/demo_data.py ./demo-data      # optional: 12 weeks of made-up data
-    LEVE_DATA=./demo-data .venv/bin/leve          # http://localhost:8080
+    JABU_DATA=./demo-data .venv/bin/jabu          # http://localhost:8080
     .venv/bin/python -m pytest -q tests
 
 Serve it over HTTPS (any reverse proxy) to install it as an app: open it in Chrome on Android, then
@@ -30,12 +30,12 @@ Serve it over HTTPS (any reverse proxy) to install it as an app: open it in Chro
 
 ## Users and login
 
-Leve has no login of its own. Put it behind an auth proxy (Tinyauth, Authelia, oauth2-proxy…) that sets a user
-header (`Remote-User` by default, `LEVE_USER_HEADER` to change it); each user gets their own data. With no header
-everything belongs to `LEVE_DEFAULT_USER` (`me`), which is fine for one person on a private network.
+Jabu has no login of its own. Put it behind an auth proxy (Tinyauth, Authelia, oauth2-proxy…) that sets a user
+header (`Remote-User` by default, `JABU_USER_HEADER` to change it); each user gets their own data. With no header
+everything belongs to `JABU_DEFAULT_USER` (`me`), which is fine for one person on a private network.
 The manifest is requested with credentials, so installing works behind a cookie-based auth proxy.
 
 ## Stack
 
-Python (Starlette + uvicorn), SQLite (one file in `LEVE_DATA`), plain JS with no build step, uPlot for charts,
-Inter font. Assets are vendored (`leve/static/vendor/VERSIONS.txt`) and the CSP is strict (`'self'` only).
+Python (Starlette + uvicorn), SQLite (one file in `JABU_DATA`), plain JS with no build step, uPlot for charts,
+Inter font. Assets are vendored (`jabu/static/vendor/VERSIONS.txt`) and the CSP is strict (`'self'` only).
