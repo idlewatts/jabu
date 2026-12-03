@@ -52,3 +52,7 @@ Jabu can poll that sensor and add each new measurement as a weight entry (`sourc
 
 The first poll backfills whatever HA's history still holds. Readings are imported once (deleting one in Jabu
 keeps it deleted) and skipped when you logged a weight by hand within 3 hours. `/healthz/ha` shows sync status.
+
+## License
+
+MIT. Not medical advice: talk to your prescriber about doses.
