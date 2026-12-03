@@ -423,10 +423,20 @@ function bodyMap(used, rot, next) {
   const P = { "Right arm": [104, 118, "L", 106], "Right abdomen": [139, 150, "L", 166], "Right thigh": [138, 238, "L", 232],
     "Left arm": [206, 118, "R", 106], "Left abdomen": [171, 150, "R", 166], "Left thigh": [172, 238, "R", 232] };
   const short = (s) => s.replace("abdomen", "abd.");
-  let g = `<circle cx="155" cy="32" r="19" class="bd"/><rect x="94" y="66" width="20" height="122" rx="10" class="bd"/>
-    <rect x="196" y="66" width="20" height="122" rx="10" class="bd"/><rect x="124" y="180" width="28" height="136" rx="14" class="bd"/>
-    <rect x="158" y="180" width="28" height="136" rx="14" class="bd"/><rect x="117" y="60" width="76" height="132" rx="30" class="bd"/>
-    <circle cx="155" cy="138" r="2.5" fill="#4A3A50"/>`;
+  // a soft, round little figure (site dots keep their spots on it)
+  let g = `<g class="fig">
+    <rect x="92" y="66" width="24" height="112" rx="12" class="bd" transform="rotate(9 104 118)"/>
+    <rect x="194" y="66" width="24" height="112" rx="12" class="bd" transform="rotate(-9 206 118)"/>
+    <ellipse cx="133" cy="306" rx="17" ry="9" class="bd"/><ellipse cx="177" cy="306" rx="17" ry="9" class="bd"/>
+    <rect x="122" y="182" width="32" height="122" rx="16" class="bd"/><rect x="156" y="182" width="32" height="122" rx="16" class="bd"/>
+    <rect x="110" y="60" width="90" height="142" rx="42" class="bd"/>
+    <circle cx="155" cy="36" r="24" class="bd"/>
+    <path d="M155 12 C155 8 155 6 156 3" stroke="#8FD3AC" stroke-width="2.2" fill="none" stroke-linecap="round"/>
+    <path d="M156 5 C162 1 169 2 172 6 C166 9 160 9 156 5 Z" fill="#8FD3AC"/>
+    <circle cx="146.5" cy="34" r="2.6" fill="${C.dim}"/><circle cx="163.5" cy="34" r="2.6" fill="${C.dim}"/>
+    <ellipse cx="141" cy="42" rx="4" ry="2.4" fill="${C.pri}" opacity=".3"/><ellipse cx="169" cy="42" rx="4" ry="2.4" fill="${C.pri}" opacity=".3"/>
+    <path d="M150 43 Q155 48 160 43" stroke="${C.dim}" stroke-width="2" fill="none" stroke-linecap="round"/>
+    <circle cx="155" cy="168" r="2.5" fill="#4A3A50"/></g>`;
   for (const [s, [x, y, side, ty]] of Object.entries(P)) {
     const on = rot.includes(s), ms = used[s], stt = siteState(ms), d = ms == null ? null : daysAgo(ms);
     const color = on ? stt.color : "#4A3A50", lx = side === "L" ? 66 : 244, ex = side === "L" ? (s.includes("arm") ? 89 : x - 15) : (s.includes("arm") ? 221 : x + 15);
