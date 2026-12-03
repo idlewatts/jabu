@@ -1,6 +1,6 @@
 // Jabu service worker: app shell offline. Network first (fresh on every deploy), cache as fallback.
 // The API is never cached here; the page keeps its own copy of the data and a write queue.
-const CACHE = "jabu-v7";
+const CACHE = "jabu-v8";
 const SHELL = ["/", "/static/app.css", "/static/app.js",
   "/static/vendor/inter-var-latin.woff2", "/static/icons/icon.svg", "/manifest.webmanifest"];
 

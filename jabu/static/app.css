@@ -93,7 +93,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
 
 /* sites */
 .bodymap { width: 100%; height: auto; font-family: var(--sans); }
-.bodymap .bd { fill: #33263A; stroke: #4A3A50; stroke-width: 1.5; }
+.bodymap .fig { fill: #33263A; }
 .sites { margin: 0; padding: 0; list-style: none; }
 .sites li { display: flex; flex-direction: column; gap: 8px; padding: 12px 0; border-top: 1px solid var(--line); }
 .sites li:first-child { border-top: 0; padding-top: 0; }
