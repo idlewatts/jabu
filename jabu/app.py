@@ -9,13 +9,18 @@ the default user is used, which suits a single-person install on a private netwo
 from __future__ import annotations
 
 import csv
+import hashlib
 import io
 import json
+import logging
 import os
 import re
 import sqlite3
 import threading
-from datetime import datetime, timezone
+import time
+import urllib.parse
+import urllib.request
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from starlette.applications import Starlette
@@ -26,6 +31,7 @@ from starlette.routing import Mount, Route
 from starlette.staticfiles import StaticFiles
 
 STATIC = Path(__file__).parent / "static"
+log = logging.getLogger("jabu")
 KINDS = {"shot", "weight", "checkin"}
 ID_RE = re.compile(r"^[A-Za-z0-9_-]{8,64}$")
 MAX_DATA = 4000  # bytes of JSON per entry
@@ -97,6 +103,118 @@ class Store:
                         (user, json.dumps(data), now()))
 
 
+    def has_id(self, eid: str) -> bool:
+        """True if the id exists at all, tombstones included (so a deleted import stays deleted)."""
+        return self.db.execute("select 1 from entry where id=?", (eid,)).fetchone() is not None
+
+    def manual_weight_near(self, user: str, at: str, hours: float = 3) -> bool:
+        t = datetime.fromisoformat(at.replace("Z", "+00:00"))
+        for r in self.db.execute("select at, data from entry where user=? and kind='weight' and deleted=0",
+                                 (user,)):
+            if json.loads(r["data"]).get("source"):
+                continue
+            if abs((datetime.fromisoformat(r["at"].replace("Z", "+00:00")) - t).total_seconds()) < hours * 3600:
+                return True
+        return False
+
+
+# --- Weight import from Home Assistant -------------------------------------------------------------
+# Health Connect lives on the phone; the HA companion app exposes it as a sensor (state = weight,
+# attribute `date` = when it was measured, `source` = the app that wrote it). Jabu polls HA and turns
+# each new measurement into a weight entry tagged source=scale. Ids come from (sensor, date), so a
+# reading is imported once; deleting it in Jabu leaves a tombstone and it is never re-imported.
+TO_LB = {"g": 0.00220462, "kg": 2.20462, "lb": 1.0, "lbs": 1.0, "st": 14.0}
+
+
+def parse_ha_map(spec: str) -> dict[str, str]:
+    """'me=sensor.a, partner=sensor.b' -> {'me': 'sensor.a', 'partner': 'sensor.b'}"""
+    out = {}
+    for part in (spec or "").split(","):
+        if "=" in part:
+            user, ent = (s.strip() for s in part.split("=", 1))
+            if user and ent:
+                out[user.lower()] = ent
+    return out
+
+
+def reading_from_state(st: dict) -> tuple[str, float, str] | None:
+    """HA state object -> (measured_at, weight_lb, source_app) or None if unusable."""
+    attrs = st.get("attributes") or {}
+    factor = TO_LB.get(str(attrs.get("unit_of_measurement", "")).lower())
+    when = attrs.get("date")
+    try:
+        value = float(st.get("state"))
+    except (TypeError, ValueError):
+        return None
+    if not factor or not valid_ts(when) or value <= 0:
+        return None
+    lb = round(value * factor, 1)
+    if not 50 <= lb <= 1000:
+        return None
+    return when, lb, str(attrs.get("source", ""))[:60]
+
+
+def import_readings(store: Store, user: str, entity: str, states: list[dict]) -> int:
+    added = 0
+    for st in states:
+        r = reading_from_state(st)
+        if not r:
+            continue
+        when, lb, src = r
+        eid = "scale-" + hashlib.sha1(f"{entity}|{when}".encode()).hexdigest()[:24]
+        if store.has_id(eid) or store.manual_weight_near(user, when):
+            continue
+        data = {"weight": lb, "source": "scale"}
+        if src:
+            data["source_app"] = src
+        store.put(user, eid, "weight", when, data, now())
+        added += 1
+    return added
+
+
+class HASync:
+    def __init__(self, store: Store, url: str, token: str, users: dict[str, str], interval: int = 900,
+                 backfill_days: int = 400, fetch=None):
+        self.store, self.url, self.token, self.users = store, url.rstrip("/"), token, users
+        self.interval, self.backfill_days = interval, backfill_days
+        self.fetch = fetch or self._fetch
+        self.first = True
+        self.last_ok: str | None = None
+        self.last_error: str | None = None
+
+    def _fetch(self, path: str):
+        req = urllib.request.Request(self.url + path, headers={"Authorization": "Bearer " + self.token})
+        with urllib.request.urlopen(req, timeout=20) as r:
+            return json.loads(r.read())
+
+    def once(self) -> int:
+        added = 0
+        days = self.backfill_days if self.first else 3
+        start = urllib.parse.quote((datetime.now(timezone.utc) - timedelta(days=days)).isoformat())
+        for user, ent in self.users.items():
+            hist = self.fetch(f"/api/history/period/{start}?filter_entity_id={urllib.parse.quote(ent)}")
+            states = [s for group in (hist or []) for s in group]
+            states.append(self.fetch(f"/api/states/{urllib.parse.quote(ent)}"))
+            added += import_readings(self.store, user, ent, states)
+        self.first = False
+        return added
+
+    def run(self) -> None:
+        while True:
+            try:
+                n = self.once()
+                self.last_ok, self.last_error = now(), None
+                if n:
+                    log.warning("imported %d weight reading(s) from Home Assistant", n)
+            except Exception as e:  # keep polling; surface the error on /healthz/ha
+                self.last_error = f"{type(e).__name__}: {e}"[:200]
+                log.warning("Home Assistant sync failed: %s", self.last_error)
+            time.sleep(self.interval)
+
+    def start(self) -> None:
+        threading.Thread(target=self.run, name="ha-sync", daemon=True).start()
+
+
 class SecurityHeaders:
     """Pure ASGI middleware: CSP and friends on every response."""
     EXTRA = [(b"content-security-policy", CSP.encode()), (b"x-content-type-options", b"nosniff"),
@@ -131,11 +249,17 @@ def valid_ts(s) -> bool:
 
 
 def create_app(data_dir: str | None = None, user_header: str | None = None,
-               default_user: str | None = None) -> Starlette:
+               default_user: str | None = None, ha_sync: bool = False) -> Starlette:
     data_dir = data_dir or os.environ.get("JABU_DATA", "./data")
     header = (user_header or os.environ.get("JABU_USER_HEADER", "Remote-User")).lower()
     fallback = default_user or os.environ.get("JABU_DEFAULT_USER", "me")
     store = Store(os.path.join(data_dir, "jabu.db"))
+    sync = None
+    if ha_sync and os.environ.get("JABU_HA_TOKEN") and os.environ.get("JABU_HA_WEIGHT"):
+        sync = HASync(store, os.environ.get("JABU_HA_URL", "http://homeassistant:8123"),
+                      os.environ["JABU_HA_TOKEN"], parse_ha_map(os.environ["JABU_HA_WEIGHT"]),
+                      int(os.environ.get("JABU_HA_INTERVAL", "900")))
+        sync.start()
 
     def user_of(req: Request) -> str:
         u = (req.headers.get(header) or fallback).strip().lower()
@@ -195,7 +319,7 @@ def create_app(data_dir: str | None = None, user_header: str | None = None,
     async def export_csv(req: Request):
         st = store.state(user_of(req))
         cols = ["at", "kind", "dose_mg", "site", "weight", "feeling", "energy", "appetite",
-                "side_effects", "protein_g", "water_oz", "notes"]
+                "side_effects", "protein_g", "water_oz", "notes", "source"]
         buf = io.StringIO()
         w = csv.writer(buf)
         w.writerow(cols)
@@ -213,11 +337,18 @@ def create_app(data_dir: str | None = None, user_header: str | None = None,
         store.db.execute("select 1")
         return PlainTextResponse("ok")
 
+    async def healthz_ha(req: Request):
+        if not sync:
+            return JSONResponse({"enabled": False})
+        return JSONResponse({"enabled": True, "users": sorted(sync.users), "last_ok": sync.last_ok,
+                             "error": sync.last_error}, 200 if not sync.last_error else 503)
+
     app = Starlette(middleware=[Middleware(SecurityHeaders)], routes=[
         Route("/", index),
         Route("/sw.js", sw),
         Route("/manifest.webmanifest", manifest),
         Route("/healthz", healthz),
+        Route("/healthz/ha", healthz_ha),
         Route("/api/state", state),
         Route("/api/entries/{id}", put_entry, methods=["PUT"]),
         Route("/api/entries/{id}", delete_entry, methods=["DELETE"]),
@@ -232,7 +363,7 @@ def create_app(data_dir: str | None = None, user_header: str | None = None,
 
 def main() -> None:
     import uvicorn
-    uvicorn.run(create_app(), host=os.environ.get("JABU_HOST", "0.0.0.0"),
+    uvicorn.run(create_app(ha_sync=True), host=os.environ.get("JABU_HOST", "0.0.0.0"),
                 port=int(os.environ.get("JABU_PORT", "8080")), proxy_headers=True, log_level="warning")
 
 

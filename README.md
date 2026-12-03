@@ -39,3 +39,16 @@ The manifest is requested with credentials, so installing works behind a cookie-
 
 Python (Starlette + uvicorn), SQLite (one file in `JABU_DATA`), plain JS with no build step, uPlot for charts,
 Inter font. Assets are vendored (`jabu/static/vendor/VERSIONS.txt`) and the CSP is strict (`'self'` only).
+
+## Weight from Health Connect (via Home Assistant)
+
+Health Connect lives on the phone. The Home Assistant companion app can expose its weight as a sensor;
+Jabu can poll that sensor and add each new measurement as a weight entry (`source: scale`):
+
+    JABU_HA_URL=http://homeassistant:8123
+    JABU_HA_TOKEN=<long-lived access token>
+    JABU_HA_WEIGHT=me=sensor.my_phone_weight     # comma-separated user=sensor pairs
+    JABU_HA_INTERVAL=900                         # seconds between polls
+
+The first poll backfills whatever HA's history still holds. Readings are imported once (deleting one in Jabu
+keeps it deleted) and skipped when you logged a weight by hand within 3 hours. `/healthz/ha` shows sync status.

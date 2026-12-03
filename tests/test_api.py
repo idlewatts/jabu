@@ -60,3 +60,38 @@ def test_settings_export_and_shell(tmp_path):
     assert c.get("/sw.js").headers["content-type"].startswith("text/javascript")
     assert c.get("/manifest.webmanifest").json()["short_name"] == "Jabu"
     assert c.get("/healthz").text == "ok"
+
+
+def test_ha_weight_import(tmp_path):
+    from jabu.app import HASync, Store, parse_ha_map
+    store = Store(str(tmp_path / "j.db"))
+    sensor = "sensor.phone_weight"
+
+    def st(grams, date, src="com.hualai"):
+        return {"state": str(grams), "attributes": {"unit_of_measurement": "g", "date": date, "source": src}}
+
+    hist = [[st(116000.0, "2026-08-01T13:00:00Z"), st(115400.0, "2026-09-01T13:15:15Z"),
+             {"state": "unavailable", "attributes": {}}]]
+    cur = st(115400.0, "2026-09-01T13:15:15Z")
+    fake = lambda path: hist if path.startswith("/api/history") else cur
+    sync = HASync(store, "http://ha", "t", parse_ha_map("User 1=sensor.phone_weight"), fetch=fake)
+    assert sync.users == {"user 1": sensor}
+    assert sync.once() == 2                      # two distinct measurements, the current one deduped
+    ws = store.state("user 1")["entries"]
+    assert [e["data"]["weight"] for e in ws] == [255.7, 254.4]
+    assert ws[1]["data"] == {"weight": 254.4, "source": "scale", "source_app": "com.hualai"}
+    assert sync.once() == 0                      # nothing new on the next poll
+
+    store.delete("user 1", ws[0]["id"], "2030-01-01T00:00:00+00:00")
+    sync.first = True
+    assert sync.once() == 0                      # a deleted import is not re-imported
+
+
+def test_ha_import_skips_manual_weigh_in(tmp_path):
+    from jabu.app import Store, import_readings
+    store = Store(str(tmp_path / "j.db"))
+    store.put("user 1", "manualentry1", "weight", "2026-09-01T12:30:00Z", {"weight": 254.0}, "2026-09-01T12:30:00Z")
+    reading = {"state": "115.4", "attributes": {"unit_of_measurement": "kg", "date": "2026-09-01T13:15:15Z"}}
+    assert import_readings(store, "user 1", "sensor.x", [reading]) == 0
+    reading["attributes"]["date"] = "2026-09-08T13:15:15Z"
+    assert import_readings(store, "user 1", "sensor.x", [reading]) == 1

@@ -290,7 +290,7 @@ function describe(e) {
   if (e.kind === "weight") {
     const ws = weights(), i = ws.findIndex((x) => x.id === e.id);
     const delta = i > 0 ? ` · ${sign(toUnit(d.weight - ws[i - 1].data.weight))}` : "";
-    return { t: `${w1(d.weight)} ${unit()}${delta}`, d: d.notes || "Weigh-in" };
+    return { t: `${w1(d.weight)} ${unit()}${delta}`, d: d.notes || (d.source === "scale" ? "From scale" : "Weigh-in") };
   }
   const bits = [];
   if (d.energy) bits.push(`energy ${ENERGY[d.energy - 1].toLowerCase()}`);
