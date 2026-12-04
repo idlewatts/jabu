@@ -834,7 +834,7 @@ function moreMenu() {
       <li><a href="#history" data-close>${icon("history")}History</a></li>
       <li><a href="#settings" data-close>${icon("settings")}Settings</a></li>
     </ul>
-    <p class="about">Jabu v${esc(window.JABU_VERSION || "")} · <a href="https://github.com/idlewatts/jabu" target="_blank" rel="noopener">GitHub</a> · MIT</p></div>`);
+    <p class="about">Jabu v${esc(window.JABU_VERSION || "")} by <a href="https://idlewatts.dev" target="_blank" rel="noopener">idlewatts</a> · <a href="https://github.com/idlewatts/jabu" target="_blank" rel="noopener">GitHub</a> · MIT</p></div>`);
 }
 
 function syncDose(form, from, v) {
