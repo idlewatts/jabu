@@ -355,7 +355,7 @@ function timelineCard() {
     <div class="stats"><div><span class="th">On board now</span><span class="bignum pri">${big(level(Date.now()).toFixed(1), "mg")}</span>
       <span class="ts dim">estimated</span></div><div class="r"><span class="th">Weight</span>${wstat}</div></div>
     <div data-chart="timeline"></div>
-    ${legend([lgLine(C.blue, "Weight"), lgLine(C.pri, "On board"), lgLine("#6E5175", "Projected", true), lgBox(C.acc, "Shot", 1), lgHeat(timeWindow().daily ? "Side effects / day" : "Side effects / wk")])}
+    ${legend([lgLine(C.pri, "On board"), lgLine("#6E5175", "Projected", true), lgLine(C.blue, "Weight"), lgBox(C.acc, "Shot", 1), lgHeat(timeWindow().daily ? "Side effects / day" : "Side effects / wk")])}
     <p class="fine">Drag across the chart for values · level is modeled from your log (half-life ≈ 5 days), an estimate, not a lab value</p>`, "tl");
 }
 function recentCard(n = 8) {
@@ -597,8 +597,8 @@ const CHARTS = {
   timeline(W) {
     const { from: x0, to: x1, daily } = timeWindow(), nowMs = Date.now(), sh = shots(), all = [...sh, ...plannedShots(x1)];
     const L = 30, R = 8, span = x1 - x0, wk = range === "week";
-    // one chart in bands on a shared time axis: weight (top, the headline), mg on board + shots (middle), side effects (base)
-    const B0 = 22, B1 = 86, A0 = 124, A1 = 196, H0 = 206, HH = 14, XL = 236, HT = 242;
+    // one chart in bands on a shared time axis: mg on board + shots (top), weight (middle), side effects (base)
+    const A0 = 34, A1 = 106, B0 = 138, B1 = 198, H0 = 210, HH = 14, XL = 240, HT = 246;
     const X = (ms) => L + ((ms - x0) / span) * (W - L - R);
     const lvl = (ms) => level(ms, ms <= nowMs ? sh : all);
     const cap = (x, y, s, anchor, fill) => txt(x, y, s, { anchor, size: 9, weight: 700, fill });
@@ -676,7 +676,7 @@ const CHARTS = {
       }
     } else g += weeklyHeat(x0, x1, X, H0, HH) + monthLabels(x0, x1, X, XL);
     const nx = X(Math.min(nowMs, x1));
-    g += `<line x1="${nx}" y1="${B0 - 6}" x2="${nx}" y2="${H0 + HH}" stroke="${C.pri}" stroke-dasharray="2 3" opacity=".55"/>`;
+    g += `<line x1="${nx}" y1="${A0 - 13}" x2="${nx}" y2="${H0 + HH}" stroke="${C.pri}" stroke-dasharray="2 3" opacity=".55"/>`;
     g += `<circle cx="${nx}" cy="${YA(level(nowMs, sh))}" r="5" fill="${C.card}" stroke="${C.pri}" stroke-width="2.5"/>`;
 
     // --- scrub points: samples, plus every shot and weigh-in ---
@@ -703,7 +703,7 @@ const CHARTS = {
       pts.push({ x: X(t(s)), dots: [{ y: A1, color: os[i] ? C.acc : C.orange }], html: tipLine(`Shot · ${mg(s.data.dose_mg)}`,
         `${fmtDay(t(s))}${siteOf(s) ? ` · ${esc(siteOf(s))}` : ""}<br>${os[i] ? "On time" : `${late} day${late === 1 ? "" : "s"} late`}`) });
     });
-    HV.timeline = { y0: B0 - 6, y1: H0 + HH, pts };
+    HV.timeline = { y0: A0 - 13, y1: H0 + HH, pts };
     return `<svg width="${W}" height="${HT}" viewBox="0 0 ${W} ${HT}" role="img" aria-label="Timeline: estimated medication on board, weight and side effects">${g}</svg>`;
   },
 };
