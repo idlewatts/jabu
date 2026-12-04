@@ -8,3 +8,5 @@
 - Tests: `.venv/bin/python -m pytest -q tests`. Layout check: `scripts/demo_data.py` into a scratch dir, run on a port,
   screenshot at 1440 and 420 with Playwright.
 - Bump `CACHE` in sw.js when the shell file list changes.
+- Versions: `JABU_VERSION` in static/build.js (shown in the More menu) and `version` in pyproject.toml move together
+  (0.1 = 0.1.0). On a release, bump both, commit, `git tag vX.Y`, push main and the tag.

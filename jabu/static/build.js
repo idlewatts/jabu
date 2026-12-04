@@ -1,2 +1,2 @@
-// Filled in by `git archive` (export-subst): short commit and its date. Unexpanded in a checkout.
-window.JABU_BUILD = "$Format:%h · %cs$";
+// Jabu version shown in the More menu. Bump with pyproject.toml on each release, then tag vX.Y.
+window.JABU_VERSION = "0.1";
