@@ -6,8 +6,8 @@
 // ---------- constants ----------
 const DOSES = [2.5, 5, 7.5, 10, 12.5, 15];
 const COMPOUNDS = ["Tirzepatide", "Semaglutide", "Retatrutide"];
-// Front view: "your right" is drawn on the left, like a mirror held by someone facing you.
-const SITES = ["Right arm", "Left arm", "Right abdomen", "Left abdomen", "Right thigh", "Left thigh"];
+// Your own view (looking down at yourself): your left on the left, your right on the right.
+const SITES = ["Left arm", "Right arm", "Left abdomen", "Right abdomen", "Left thigh", "Right thigh"];
 const OLD_SITES = { "Abdomen L": "Left abdomen", "Abdomen R": "Right abdomen", "Thigh L": "Left thigh",
   "Thigh R": "Right thigh", "Arm L": "Left arm", "Arm R": "Right arm" };
 const EFFECTS = ["Nausea", "Low appetite", "Fatigue", "Reflux", "Constipation", "Diarrhea", "Burps", "Headache",
@@ -398,7 +398,7 @@ function sitesCard() {
       <span class="sn">${name[0].toUpperCase() + name.slice(1)}</span><span class="ss">${status}</span><span class="rb"><i style="width:${pct}%"></i></span></div>`;
   };
   return card(`<div class="chead base"><h2>Sites</h2><span class="dim s12">Next: <b class="hi">${esc(next)}</b></span></div>
-    <div class="spills"><span class="dim s11 b">YOUR RIGHT</span><span class="dim s11 b">YOUR LEFT</span>${SITES.map(pill).join("")}</div>
+    <div class="spills"><span class="dim s11 b">YOUR LEFT</span><span class="dim s11 b">YOUR RIGHT</span>${SITES.map(pill).join("")}</div>
     <p class="fine"><b style="color:${C.orange}">Too soon</b> ≤ 7 days · <b style="color:${C.acc}">Resting</b> 8–21 · <b style="color:${C.green}">Ready</b> 22+</p>`);
 }
 
