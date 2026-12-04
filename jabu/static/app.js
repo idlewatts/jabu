@@ -355,7 +355,7 @@ function timelineCard() {
     <div class="stats"><div><span class="th">On board now</span><span class="bignum pri">${big(level(Date.now()).toFixed(1), "mg")}</span>
       <span class="ts dim">estimated</span></div><div class="r"><span class="th">Weight</span>${wstat}</div></div>
     <div data-chart="timeline"></div>
-    ${legend([lgLine(C.pri, "On board"), lgLine("#6E5175", "Projected", true), lgLine(C.blue, "Weight"), lgBox(C.acc, "Shot", 1), lgHeat(timeWindow().daily ? "Side effects / day" : "Side effects / wk")])}
+    ${legend([lgLine("#6E5175", "Projected", true), lgBox(C.acc, "Shot", 1), lgBox(C.orange, "Late shot", 1), lgHeat("None → strong")])}
     <p class="fine">Drag across the chart for values · level is modeled from your log (half-life ≈ 5 days), an estimate, not a lab value</p>`, "tl");
 }
 function recentCard(n = 8) {
@@ -598,10 +598,12 @@ const CHARTS = {
     const { from: x0, to: x1, daily } = timeWindow(), nowMs = Date.now(), sh = shots(), all = [...sh, ...plannedShots(x1)];
     const L = 30, R = 8, span = x1 - x0, wk = range === "week";
     // one chart in bands on a shared time axis: mg on board + shots (top), weight (middle), side effects (base)
-    const A0 = 34, A1 = 106, B0 = 138, B1 = 198, H0 = 210, HH = 14, XL = 240, HT = 246;
+    const A0 = 36, A1 = 106, B0 = 150, B1 = 206, H0 = 238, HH = 14, XL = 268, HT = 274;
     const X = (ms) => L + ((ms - x0) / span) * (W - L - R);
     const lvl = (ms) => level(ms, ms <= nowMs ? sh : all);
-    const cap = (x, y, s, anchor, fill) => txt(x, y, s, { anchor, size: 9, weight: 700, fill });
+    // band title: flush left with the card, a swatch in the band's colour, name, unit
+    const cap = (y, color, name, u) => `<line x1="1.5" y1="${y - 4}" x2="11" y2="${y - 4}" stroke="${color}" stroke-width="3" stroke-linecap="round"/>`
+      + `<text x="17" y="${y}" font-size="12" font-weight="600" fill="${C.text}">${name}<tspan font-weight="400" fill="${C.dim}"> · ${u}</tspan></text>`;
     let g = `<defs><linearGradient id="lv" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${C.acc}" stop-opacity=".28"/><stop offset="1" stop-color="${C.acc}" stop-opacity="0"/></linearGradient>
       <linearGradient id="wa" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${C.blue}" stop-opacity=".2"/><stop offset="1" stop-color="${C.blue}" stop-opacity="0"/></linearGradient></defs>`;
 
@@ -621,7 +623,7 @@ const CHARTS = {
     xs.forEach((ms, i) => { if (ms <= nowMs && ms >= firstShot) past.push([X(ms), YA(ys[i])]); if (ms >= nowMs - step) fut.push([X(ms), YA(ys[i])]); });
     if (past.length > 1) g += `<path d="${path(past)} L${past[past.length - 1][0].toFixed(1)},${A1} L${past[0][0].toFixed(1)},${A1} Z" fill="url(#lv)"/><path d="${path(past)}" fill="none" stroke="${C.pri}" stroke-width="${daily ? 2.5 : 1.4}" stroke-opacity="${daily ? 1 : .7}" stroke-linejoin="round" stroke-linecap="round"/>`;
     if (fut.length > 1) g += `<path d="${path(fut)}" fill="none" stroke="${C.acc}" stroke-width="2" stroke-dasharray="1 5" stroke-linecap="round"/>`;
-    g += `<line x1="${L}" y1="${A1}" x2="${W - R}" y2="${A1}" stroke="${C.line}"/>` + cap(L - 6, A0 - 19, "MG ON BOARD", "start", C.acc) + cap(L - 6, B0 - 12, `WEIGHT · ${unit().toUpperCase()}`, "start", C.blue);
+    g += `<line x1="${L}" y1="${A1}" x2="${W - R}" y2="${A1}" stroke="${C.line}"/>` + cap(A0 - 20, C.pri, "On board", "mg") + cap(B0 - 16, C.blue, "Weight", unit());
     if (wk) { // label the last real peak and where the week ends up
       const pastI = xs.map((ms, i) => (ms <= nowMs ? i : -1)).filter((i) => i >= 0);
       if (pastI.length) {
@@ -665,6 +667,8 @@ const CHARTS = {
 
     // --- side effects strip ---
     const today = dayStart(nowMs);
+    g += C.heat.map((c, i) => `<rect x="${1.5 + i * 2.6}" y="${H0 - 21}" width="1.8" height="9" rx=".6" fill="${c}"/>`).join("")
+      + `<text x="17" y="${H0 - 12}" font-size="12" font-weight="600" fill="${C.text}">Side effects<tspan font-weight="400" fill="${C.dim}"> · ${daily ? "by day" : "by week"}</tspan></text>`;
     if (daily) {
       const n = Math.round(span / DAY), cw = (W - L - R) / n, gap = n > 14 ? 1.5 : 3;
       for (let k = 0; k < n; k++) {
