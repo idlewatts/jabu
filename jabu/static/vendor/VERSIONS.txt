@@ -1,1 +1,2 @@
-inter-var-latin.woff2    @fontsource-variable/inter 5.1.0   OFL-1.1
+figtree-var-latin.woff2               @fontsource-variable/figtree 5.3.0               OFL-1.1  (body text)
+bricolage-grotesque-var-latin.woff2   @fontsource-variable/bricolage-grotesque 5.3.0   OFL-1.1  (headings, big numbers)

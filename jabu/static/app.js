@@ -319,7 +319,7 @@ function viewToday() {
         <span class="seglabel" style="margin:0">${os.filter(Boolean).length}/${os.length} on time</span></div>
     </section>`;
   }
-  return `<div class="page">${head}${hero}${timelineCard()}${lossCard()}${effectsByDay()}${sitesCard()}</div>`;
+  return `<div class="page">${head}${hero}${timelineCard()}${lossCard()}${effectsByDay()}${sitesCard()}${recentCard()}</div>`;
 }
 
 // This-week window: from the day of the last shot through the day before the next one is due
@@ -357,6 +357,18 @@ function timelineCard() {
     <div data-chart="timeline"></div>
     ${legend([lgLine(C.pri, "On board"), lgLine("#6E5175", "Projected", true), lgLine(C.blue, "Weight"), lgBox(C.acc, "Shot", 1), lgHeat(timeWindow().daily ? "Side effects / day" : "Side effects / wk")])}
     <p class="fine">Drag across the chart for values · level is modeled from your log (half-life ≈ 5 days), an estimate, not a lab value</p>`, "tl");
+}
+function recentCard(n = 8) {
+  const list = [...S.entries].sort((a, b) => t(b) - t(a)).slice(0, n);
+  const groups = [];
+  for (const e of list) {
+    const k = dayKey(new Date(e.at));
+    if (!groups.length || groups[groups.length - 1].k !== k) groups.push({ k, d: t(e), items: [] });
+    groups[groups.length - 1].items.push(e);
+  }
+  return card(`<div class="chead base"><h2>Recent</h2>${S.entries.length > n ? `<a class="s13 b" href="#history">All ${S.entries.length} →</a>` : ""}</div>
+    ${groups.length ? groups.map((g) => `<div class="day">${fmtDay(g.d)}</div><ul class="rows">${g.items.map(rowHTML).join("")}</ul>`).join("")
+      : `<p class="empty">Nothing logged yet. Use the buttons below.</p>`}`);
 }
 function lossCard() {
   const wl = weights();
@@ -812,7 +824,14 @@ function moreMenu() {
 document.addEventListener("click", (ev) => {
   const el = ev.target.closest("button, a, li[data-edit]");
   if (!el) { if (ev.target.id === "sheet") closeSheet(); return; }
-  if (el.matches("a[data-close]")) { const h = el.getAttribute("href"); closeSheet(); setTimeout(() => { location.hash = h; }, 0); ev.preventDefault(); return; }
+  if (el.matches("a[data-close]")) {
+    ev.preventDefault();
+    const h = el.getAttribute("href"), inSheet = history.state?.sheet;
+    closeSheet(true);
+    history[inSheet ? "replaceState" : "pushState"](null, "", h);
+    route = readHash(); render(); window.scrollTo(0, 0);
+    return;
+  }
   if (el.matches("[data-close]")) return closeSheet();
   if (el.matches("[data-more]")) { ev.preventDefault(); return moreMenu(); }
   if (el.dataset.log) {
