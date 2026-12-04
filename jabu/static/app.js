@@ -355,7 +355,7 @@ function timelineCard() {
     <div class="stats"><div><span class="th">On board now</span><span class="bignum pri">${big(level(Date.now()).toFixed(1), "mg")}</span>
       <span class="ts dim">estimated</span></div><div class="r"><span class="th">Weight</span>${wstat}</div></div>
     <div data-chart="timeline"></div>
-    ${legend([lgLine(C.pri, "On board · mg, left"), lgLine("#6E5175", "Projected", true), lgLine(C.blue, `Weight · ${unit()}, right`), lgBox(C.acc, "Shot", 1), lgHeat(timeWindow().daily ? "Side effects / day" : "Side effects / wk")])}
+    ${legend([lgLine(C.blue, "Weight"), lgLine(C.pri, "On board"), lgLine("#6E5175", "Projected", true), lgBox(C.acc, "Shot", 1), lgHeat(timeWindow().daily ? "Side effects / day" : "Side effects / wk")])}
     <p class="fine">Drag across the chart for values · level is modeled from your log (half-life ≈ 5 days), an estimate, not a lab value</p>`, "tl");
 }
 function recentCard(n = 8) {
@@ -596,9 +596,9 @@ const CHARTS = {
   // One timeline, three stacked panels on the same x axis: est. on board, weight, side effects.
   timeline(W) {
     const { from: x0, to: x1, daily } = timeWindow(), nowMs = Date.now(), sh = shots(), all = [...sh, ...plannedShots(x1)];
-    const L = 28, R = 32, span = x1 - x0, wk = range === "week";
-    // one plot: mg on board (left axis) and weight (right axis) overlaid; side effects strip underneath
-    const A0 = 32, A1 = 178, B0 = 46, B1 = 158, H0 = 188, HH = 14, XL = 218, HT = 224;
+    const L = 30, R = 8, span = x1 - x0, wk = range === "week";
+    // one chart in bands on a shared time axis: weight (top, the headline), mg on board + shots (middle), side effects (base)
+    const B0 = 22, B1 = 86, A0 = 124, A1 = 196, H0 = 206, HH = 14, XL = 236, HT = 242;
     const X = (ms) => L + ((ms - x0) / span) * (W - L - R);
     const lvl = (ms) => level(ms, ms <= nowMs ? sh : all);
     const cap = (x, y, s, anchor, fill) => txt(x, y, s, { anchor, size: 9, weight: 700, fill });
@@ -619,9 +619,9 @@ const CHARTS = {
     const past = [], fut = [];
     const firstShot = sh.length ? t(sh[0]) - step : Infinity;
     xs.forEach((ms, i) => { if (ms <= nowMs && ms >= firstShot) past.push([X(ms), YA(ys[i])]); if (ms >= nowMs - step) fut.push([X(ms), YA(ys[i])]); });
-    if (past.length > 1) g += `<path d="${path(past)} L${past[past.length - 1][0].toFixed(1)},${A1} L${past[0][0].toFixed(1)},${A1} Z" fill="url(#lv)"/><path d="${path(past)}" fill="none" stroke="${C.pri}" stroke-width="${wk ? 2.5 : 2}" stroke-linejoin="round" stroke-linecap="round"/>`;
+    if (past.length > 1) g += `<path d="${path(past)} L${past[past.length - 1][0].toFixed(1)},${A1} L${past[0][0].toFixed(1)},${A1} Z" fill="url(#lv)"/><path d="${path(past)}" fill="none" stroke="${C.pri}" stroke-width="${daily ? 2.5 : 1.4}" stroke-opacity="${daily ? 1 : .7}" stroke-linejoin="round" stroke-linecap="round"/>`;
     if (fut.length > 1) g += `<path d="${path(fut)}" fill="none" stroke="${C.acc}" stroke-width="2" stroke-dasharray="1 5" stroke-linecap="round"/>`;
-    g += `<line x1="${L}" y1="${A1}" x2="${W - R}" y2="${A1}" stroke="${C.line}"/>` + cap(L - 6, A0 - 19, "MG", "start", C.acc) + cap(W, A0 - 19, unit().toUpperCase(), "end", C.blue);
+    g += `<line x1="${L}" y1="${A1}" x2="${W - R}" y2="${A1}" stroke="${C.line}"/>` + cap(L - 6, A0 - 19, "MG ON BOARD", "start", C.acc) + cap(L - 6, B0 - 12, `WEIGHT · ${unit().toUpperCase()}`, "start", C.blue);
     if (wk) { // label the last real peak and where the week ends up
       const pastI = xs.map((ms, i) => (ms <= nowMs ? i : -1)).filter((i) => i >= 0);
       if (pastI.length) {
@@ -631,7 +631,7 @@ const CHARTS = {
       const ev = ys[ys.length - 1], ey = YA(ev);
       g += `<circle cx="${W - R}" cy="${ey}" r="3.5" fill="${C.card}" stroke="${C.acc}" stroke-width="1.5"/>${txt(W - R, ey + 16, `${wd(x1)} ${ev.toFixed(1)}`, { anchor: "end", weight: 600 })}`;
     }
-    // --- weight, on its own right-hand scale; one weigh-in either side of the window keeps the line running to the edges ---
+    // --- weight band; one weigh-in either side of the window keeps the line running to the edges ---
     const wl = weights(), ws = wl.filter((w) => t(w) >= x0 && t(w) <= x1), v = ws.map((w) => toUnit(w.data.weight));
     const before = wl.filter((w) => t(w) < x0).pop(), after = wl.find((w) => t(w) > x1);
     const wdr = [...(before ? [before] : []), ...ws, ...(after ? [after] : [])], vd = wdr.map((w) => toUnit(w.data.weight));
@@ -640,14 +640,15 @@ const CHARTS = {
       const lo = Math.min(...vd), hi = Math.max(...vd), pad = Math.max((hi - lo) * 0.08, 0.6);
       const ticks = yTicks(lo - pad, hi + pad, 3), y0 = Math.min(lo - pad, ticks[0]), y1 = Math.max(hi + pad, ticks[ticks.length - 1]);
       YB = (val) => B1 - ((val - y0) / (y1 - y0 || 1)) * (B1 - B0);
-      for (const tv of ticks) g += `<line x1="${W - R}" y1="${YB(tv)}" x2="${W - R + 4}" y2="${YB(tv)}" stroke="${C.blue}" opacity=".5"/>${txt(W - R + 7, YB(tv) + 3.5, tv, { fill: C.blue })}`;
-      g += `<clipPath id="plot"><rect x="${L}" y="${A0 - 8}" width="${W - L - R}" height="${A1 - A0 + 16}"/></clipPath>`;
+      for (const tv of ticks) g += `<line x1="${L}" y1="${YB(tv)}" x2="${W - R}" y2="${YB(tv)}" stroke="${C.line}"/>${txt(L - 6, YB(tv) + 3.5, tv, { anchor: "end" })}`;
+      g += `<clipPath id="plot"><rect x="${L}" y="${B0 - 8}" width="${W - L - R}" height="${B1 - B0 + 16}"/></clipPath>`;
       const pts = wdr.map((w, i) => [X(t(w)), YB(vd[i])]);
-      if (pts.length > 1) g += `<path clip-path="url(#plot)" d="${path(pts)}" fill="none" stroke="${C.blue}" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"/>`;
+      if (pts.length > 1) g += `<path clip-path="url(#plot)" d="${path(pts)} L${pts[pts.length - 1][0].toFixed(1)},${B1} L${pts[0][0].toFixed(1)},${B1} Z" fill="url(#wa)"/><path clip-path="url(#plot)" d="${path(pts)}" fill="none" stroke="${C.blue}" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>`;
       const lw = wdr[wdr.length - 1]; // no weigh-in since: carry the latest forward to today, dashed
       if (t(lw) < nowMs && !after) g += `<path clip-path="url(#plot)" d="M${X(t(lw)).toFixed(1)},${YB(vd[vd.length - 1]).toFixed(1)} H${X(Math.min(nowMs, x1)).toFixed(1)}" stroke="${C.blue}" stroke-width="2" stroke-dasharray="2 4" stroke-linecap="round" opacity=".7"/>`;
       if (ws.length <= 45) g += ws.map((w, i) => `<circle cx="${X(t(w)).toFixed(1)}" cy="${YB(v[i]).toFixed(1)}" r="3" fill="${C.card}" stroke="${C.blue}" stroke-width="1.8"/>`).join("");
-    }
+      if (ws.length) { const lx = X(t(ws[ws.length - 1])), ly = YB(v[v.length - 1]); g += `<circle cx="${lx.toFixed(1)}" cy="${ly.toFixed(1)}" r="4.5" fill="${C.blue}"/>` + txt(Math.min(lx, W - R - 20), ly - 9, v[v.length - 1].toFixed(1), { anchor: "middle", weight: 700, fill: C.blue }); }
+    } else g += txt((L + W) / 2, (B0 + B1) / 2 + 4, "No weigh-ins yet", { anchor: "middle", size: 11 });
     const wAt = (ms) => { // weight along the drawn line (null outside it)
       if (!wdr.length || ms < t(wdr[0]) - DAY / 2 || ms > t(wdr[wdr.length - 1]) + DAY / 2) return null;
       const exact = ws.find((w) => dayKey(new Date(w.at)) === dayKey(new Date(ms)));
@@ -675,7 +676,7 @@ const CHARTS = {
       }
     } else g += weeklyHeat(x0, x1, X, H0, HH) + monthLabels(x0, x1, X, XL);
     const nx = X(Math.min(nowMs, x1));
-    g += `<line x1="${nx}" y1="${A0 - 8}" x2="${nx}" y2="${H0 + HH}" stroke="${C.pri}" stroke-dasharray="2 3" opacity=".55"/>`;
+    g += `<line x1="${nx}" y1="${B0 - 6}" x2="${nx}" y2="${H0 + HH}" stroke="${C.pri}" stroke-dasharray="2 3" opacity=".55"/>`;
     g += `<circle cx="${nx}" cy="${YA(level(nowMs, sh))}" r="5" fill="${C.card}" stroke="${C.pri}" stroke-width="2.5"/>`;
 
     // --- scrub points: samples, plus every shot and weigh-in ---
@@ -702,7 +703,7 @@ const CHARTS = {
       pts.push({ x: X(t(s)), dots: [{ y: A1, color: os[i] ? C.acc : C.orange }], html: tipLine(`Shot · ${mg(s.data.dose_mg)}`,
         `${fmtDay(t(s))}${siteOf(s) ? ` · ${esc(siteOf(s))}` : ""}<br>${os[i] ? "On time" : `${late} day${late === 1 ? "" : "s"} late`}`) });
     });
-    HV.timeline = { y0: A0 - 8, y1: H0 + HH, pts };
+    HV.timeline = { y0: B0 - 6, y1: H0 + HH, pts };
     return `<svg width="${W}" height="${HT}" viewBox="0 0 ${W} ${HT}" role="img" aria-label="Timeline: estimated medication on board, weight and side effects">${g}</svg>`;
   },
 };
