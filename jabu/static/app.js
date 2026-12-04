@@ -437,7 +437,7 @@ function effectsByDay(nShots = 4) {
 // ----- History & settings (behind More) -----
 function describe(e) {
   const d = e.data;
-  if (e.kind === "shot") return { t: `${mg(d.dose_mg)}${siteOf(e) ? ` · ${siteOf(e)}` : ""}`, d: [d.compound, d.ml ? `${d.ml} mL` : "", d.notes].filter(Boolean).join(" · ") || "Shot" };
+  if (e.kind === "shot") return { t: `${mg(d.dose_mg)}${siteOf(e) ? ` · ${siteOf(e)}` : ""}`, d: [d.units != null ? `${d.units} units` : "", d.ml ? `${(+d.ml).toFixed(2)} mL` : "", d.vial_mg_ml ? `${d.vial_mg_ml} mg/mL vial` : "", d.compound, d.notes].filter(Boolean).join(" · ") || "Shot" };
   if (e.kind === "weight") {
     const ws = weights(), i = ws.findIndex((x) => x.id === e.id);
     const delta = i > 0 ? ` · ${sign(toUnit(d.weight - ws[i - 1].data.weight))}` : "";
@@ -749,15 +749,18 @@ function openSheet(kind, id) {
   const bigIn = $("input.big", $("#sheet"));
   if (bigIn && !e) setTimeout(() => bigIn.select(), 50);
 }
-function syringe(dose) {
-  const c = +settings().vial_mg_ml;
-  if (!c) return `<a href="#settings" data-close>Add your vial strength</a> to see mL and syringe units`;
-  const ml = dose / c;
-  return `At ${c} mg/mL → ${ml.toFixed(2)} mL · ${Math.round(ml * 100)} units`;
+const vialOf = (d = {}) => +(d.vial_mg_ml || settings().vial_mg_ml) || 0;
+const r2 = (v) => +(+v).toFixed(2);
+function syringe(dose, units, vial) {
+  if (!vial) return `<a href="#settings" data-close>Add your vial strength</a> to dose by syringe units`;
+  return `${vial} mg/mL vial · ${dose ? `${r2(dose)} mg = ${(units / 100).toFixed(2)} mL = ${r2(units)} units` : "U-100 syringe"}`;
 }
+// Units on a U-100 insulin syringe: 100 units = 1 mL.
+const toUnits = (dose, vial) => r2(dose / vial * 100);
+const toMg = (units, vial) => r2(units / 100 * vial);
 function openShot(e) {
   const d = e ? e.data : {}, st = settings(), last = shots().pop(), used = siteDays();
-  const dose = +(d.dose_mg ?? (last ? doseAt(Date.now()) : 2.5)), sugg = e ? siteOf(e) : nextSite();
+  const dose = +(d.dose_mg ?? (last ? doseAt(Date.now()) : 2.5)), vial = vialOf(e ? d : {}), sugg = e ? siteOf(e) : nextSite();
   const comp = d.compound || st.med;
   const sites = SITES.map((s) => {
     const ms = used[s], stt = siteState(ms), dd = ms == null ? "new" : `${daysAgo(ms)}d`;
@@ -770,7 +773,9 @@ function openShot(e) {
     <label class="field"><span>Compound</span><select name="compound">${[...new Set([...COMPOUNDS, comp])].map((c) => `<option ${c === comp ? "selected" : ""}>${esc(c)}</option>`).join("")}</select></label>
     <fieldset class="field"><legend>Dose (mg)</legend>
       <div class="grid3" data-pick="dose_mg">${DOSES.map((v) => `<button type="button" class="opt ${dose === v ? "on" : ""}" data-v="${v}">${v}</button>`).join("")}</div>
-      <p class="dim s13" id="syr">${syringe(dose)}</p></fieldset>
+      <div class="row2 dosein" data-vial="${vial}">${vial ? `<label class="field"><span>Units</span><input name="units" type="number" inputmode="decimal" step="any" min="0" max="100" value="${d.units ?? toUnits(dose, vial)}"></label>` : ""}
+        <label class="field"><span>mg</span><input name="dose" type="number" inputmode="decimal" step="any" min="0" max="60" value="${r2(dose)}"></label></div>
+      <p class="dim s13" id="syr">${syringe(dose, d.units ?? toUnits(dose, vial), vial)}</p></fieldset>
     <fieldset class="field"><legend>Injection site</legend><div class="grid2" data-pick="site">${sites}</div></fieldset>
     <div class="row2"><label class="field"><span>When</span><input name="at" type="datetime-local" value="${inputDT(e ? new Date(e.at) : new Date())}" required></label>
       ${e ? "<span></span>" : `<label class="field"><span>Weight (${unit()})</span><input name="weight" type="number" inputmode="decimal" step="0.1" min="50" max="900" placeholder="Optional"></label>`}</div>
@@ -811,11 +816,12 @@ function submitLog(form) {
 }
 function submitShot(form) {
   const fd = new FormData(form), pick = (n) => { const on = $(`[data-pick="${n}"] .opt.on`, form); return on && on.dataset.v; };
-  const dose = +pick("dose_mg");
-  if (!dose) return toast("Pick a dose");
+  const dose = r2(fd.get("dose"));
+  if (!(dose > 0)) return toast("Enter a dose");
   const at = localISO(new Date(fd.get("at")));
   const data = { dose_mg: dose, site: pick("site") || undefined, compound: fd.get("compound") };
-  if (+settings().vial_mg_ml) data.ml = +(dose / +settings().vial_mg_ml).toFixed(3);
+  const vial = +$(".dosein", form).dataset.vial;
+  if (vial) Object.assign(data, { vial_mg_ml: vial, units: toUnits(dose, vial), ml: +(dose / vial).toFixed(3) });
   const notes = (fd.get("notes") || "").trim(); if (notes) data.notes = notes;
   if (!data.site) delete data.site;
   saveEntry({ id: form.dataset.id || uid(), kind: "shot", at, data });
@@ -832,6 +838,19 @@ function moreMenu() {
       <li><a href="#settings" data-close>${icon("settings")}Settings</a></li>
     </ul></div>`);
 }
+
+function syncDose(form, from, v) {
+  const box = $(".dosein", form), vial = +box.dataset.vial, uIn = $('[name="units"]', form), mIn = $('[name="dose"]', form);
+  let dose = from === "units" ? toMg(v, vial) : v;
+  if (from !== "dose") mIn.value = dose ? r2(dose) : "";
+  if (from !== "units" && uIn) uIn.value = dose ? toUnits(dose, vial) : "";
+  if (from !== "preset") form.querySelectorAll('[data-pick="dose_mg"] .opt').forEach((b) => b.classList.toggle("on", +b.dataset.v === dose));
+  $("#syr").innerHTML = syringe(dose, +(uIn?.value || 0), vial);
+}
+document.addEventListener("input", (ev) => {
+  const f = ev.target.closest("#shotform");
+  if (f && (ev.target.name === "units" || ev.target.name === "dose")) syncDose(f, ev.target.name, +ev.target.value || 0);
+});
 
 // ---------- events ----------
 document.addEventListener("click", (ev) => {
@@ -875,7 +894,7 @@ document.addEventListener("click", (ev) => {
     const was = el.classList.contains("on");
     pick.querySelectorAll(".chip, .opt").forEach((c) => c.classList.remove("on"));
     if (!was || pick.dataset.pick === "dose_mg" || pick.dataset.pick === "site") el.classList.add("on");
-    if (pick.dataset.pick === "dose_mg" && $("#syr")) $("#syr").innerHTML = syringe(+el.dataset.v);
+    if (pick.dataset.pick === "dose_mg") syncDose(el.closest("form"), "preset", +el.dataset.v);
     if (pick.dataset.pick === "site") pick.querySelectorAll(".opt span").forEach((s) => { s.style.color = ""; });
     return;
   }

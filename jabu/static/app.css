@@ -219,3 +219,4 @@ h1, .brand span, .huge, .bignum, .tile .tv, .s20, .fhead h1, .panel .head h2, .f
 .huge { font-weight: 800; letter-spacing: -.04em; }
 .bignum { font-weight: 700; letter-spacing: -.03em; }
 h2 { font-size: 14px; letter-spacing: 0; }
+.dosein { margin-top: 10px; } .dosein input { font-size: 20px; font-weight: 700; }
