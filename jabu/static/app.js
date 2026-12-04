@@ -526,7 +526,7 @@ function attachHover(el, spec) {
   el.classList.add("scrub");
   const g = document.createElementNS("http://www.w3.org/2000/svg", "g");
   g.setAttribute("class", "hl"); g.style.display = "none"; g.style.pointerEvents = "none";
-  g.innerHTML = `<line y1="${spec.y0}" y2="${spec.y1}" stroke="${C.text}" stroke-opacity=".35"/>` + `<circle r="5" fill="${C.card}" stroke-width="2.5"/>`.repeat(2);
+  g.innerHTML = `<line y1="${spec.y0}" y2="${spec.y1}" stroke="${C.text}" stroke-opacity=".35"/>` + `<circle r="5" fill="${C.card}" stroke-width="2.5"/>`.repeat(3);
   svg.append(g);
   const [line, ...rings] = g.children, vb = svg.viewBox.baseVal;
   const move = (ev) => {
@@ -541,7 +541,7 @@ function attachHover(el, spec) {
     const ds = p.dots || [{ y: p.y, color: p.color }];
     rings.forEach((c, i) => {
       const d = ds[i]; c.style.display = d ? "" : "none";
-      if (d) { c.setAttribute("cx", p.x); c.setAttribute("cy", d.y); c.setAttribute("stroke", d.color || C.pri); }
+      if (d) { c.setAttribute("cx", d.x ?? p.x); c.setAttribute("cy", d.y); c.setAttribute("stroke", d.color || C.pri); }
     });
     showTip(p.html, r.left + (p.x - vb.x) / k, r.top + (Math.min(...ds.map((d) => d.y)) - vb.y) / k);
   };
@@ -682,30 +682,28 @@ const CHARTS = {
     g += `<line x1="${nx}" y1="${A0 - 13}" x2="${nx}" y2="${H0 + HH}" stroke="${C.pri}" stroke-dasharray="2 3" opacity=".55"/>`;
     g += `<circle cx="${nx}" cy="${YA(level(nowMs, sh))}" r="5" fill="${C.card}" stroke="${C.pri}" stroke-width="2.5"/>`;
 
-    // --- scrub points: samples, plus every shot and weigh-in ---
+    // --- scrub points: one per day (today's sits at now); that day's shot, weigh-in and side effects in one tip ---
     const pts = [], ci = checkins();
-    const fxDay = (ms) => { const a = dayStart(ms), l = ci.filter((c) => t(c) >= a && t(c) < addDays(a, 1)); return !l.length ? "" : fxText(l) || "No side effects"; };
-    const dots = (ms) => { const out = [{ y: YA(lvl(ms)), color: ms > nowMs ? C.acc : C.pri }], w = YB && wAt(ms); if (w) out.push({ y: YB(w.v), color: C.blue }); return out; };
-    const sample = (ms) => {
-      const w = YB && wAt(ms), proj = ms > nowMs, fx = proj ? "" : fxDay(ms);
-      pts.push({ x: X(ms), dots: dots(ms), html: tipLine(`${fmtDay(ms)}${wk ? ` · ${fmtTime(ms)}` : ""}`,
-        `<i class="k" style="background:${C.pri}"></i>${lvl(ms).toFixed(1)} mg on board${proj ? " (projected)" : ""}`
-        + (w ? `<br><i class="k" style="background:${C.blue}"></i>${w.exact ? "" : "≈ "}${w.v.toFixed(1)} ${unit()}` : "")
-        + (fx ? `<br><i class="k" style="background:${C.heat[2]}"></i>${esc(fx)}` : "")) });
-    };
-    if (wk) for (let ms = x0; ms <= x1; ms += 2 * 36e5) sample(ms);
-    else for (let a = x0; a < x1; a = addDays(a, 1)) sample(a + DAY / 2);
-    ws.forEach((w, i) => {
-      const d = i ? v[i] - v[i - 1] : null;
-      pts.push({ x: X(t(w)), dots: dots(t(w)), html: tipLine(`${v[i].toFixed(1)} ${unit()}${d != null ? ` · ${sign(d)}` : ""}`,
-        `${fmtDay(t(w))}${w.data.source === "scale" ? " · scale" : ""}<br>${lvl(t(w)).toFixed(1)} mg on board`) });
-    });
-    sh.forEach((s, i) => {
-      if (t(s) < x0 || t(s) > x1) return;
-      const late = i ? Math.round((t(s) - t(sh[i - 1])) / DAY - settings().interval) : 0;
-      pts.push({ x: X(t(s)), dots: [{ y: A1, color: os[i] ? C.acc : C.orange }], html: tipLine(`Shot · ${mg(s.data.dose_mg)}`,
-        `${fmtDay(t(s))}${siteOf(s) ? ` · ${esc(siteOf(s))}` : ""}<br>${os[i] ? "On time" : `${late} day${late === 1 ? "" : "s"} late`}`) });
-    });
+    const inDay = (list, a) => list.filter((e) => t(e) >= a && t(e) < addDays(a, 1));
+    for (let a = dayStart(x0); a < x1; a = addDays(a, 1)) {
+      const ms = a === today ? Math.min(nowMs, x1) : Math.min(Math.max(a + DAY / 2, x0), x1), proj = ms > nowMs;
+      const shots = inDay(sh, a), wIn = inDay(ws, a).pop(), w = YB && wAt(ms), l = inDay(ci, a);
+      const fx = proj || !l.length ? "" : fxText(l) || "No side effects";
+      const dts = [{ y: YA(lvl(ms)), color: proj ? C.acc : C.pri }];
+      if (w) dts.push(wIn ? { x: X(t(wIn)), y: YB(toUnit(wIn.data.weight)), color: C.blue } : { y: YB(w.v), color: C.blue });
+      if (shots.length) { const s = shots[shots.length - 1]; dts.push({ x: X(t(s)), y: A1, color: os[sh.indexOf(s)] ? C.acc : C.orange }); }
+      const lines = shots.map((s) => {
+        const i = sh.indexOf(s), late = i ? Math.round((t(s) - t(sh[i - 1])) / DAY - settings().interval) : 0;
+        return `<i class="k" style="background:${os[i] ? C.acc : C.orange}"></i>Shot ${mg(s.data.dose_mg)}${siteOf(s) ? ` · ${esc(siteOf(s))}` : ""}${os[i] ? "" : ` · ${late} day${late === 1 ? "" : "s"} late`}`;
+      });
+      lines.push(`<i class="k" style="background:${C.pri}"></i>${lvl(ms).toFixed(1)} mg on board${proj ? " (projected)" : a === today ? " now" : ""}`);
+      if (wIn) {
+        const i = wl.indexOf(wIn), d = i > 0 ? toUnit(wIn.data.weight - wl[i - 1].data.weight) : null;
+        lines.push(`<i class="k" style="background:${C.blue}"></i>${toUnit(wIn.data.weight).toFixed(1)} ${unit()}${d != null ? ` · ${sign(d)}` : ""}${wIn.data.source === "scale" ? " · scale" : ""}`);
+      } else if (w) lines.push(`<i class="k" style="background:${C.blue}"></i>≈ ${w.v.toFixed(1)} ${unit()}`);
+      if (fx) lines.push(`<i class="k" style="background:${C.heat[2]}"></i>${esc(fx)}`);
+      pts.push({ x: X(ms), dots: dts, html: tipLine(a === today ? `Today · ${fmtDay(a)}` : fmtDay(a), lines.join("<br>")) });
+    }
     HV.timeline = { y0: A0 - 13, y1: H0 + HH, pts };
     return `<svg width="${W}" height="${HT}" viewBox="0 0 ${W} ${HT}" role="img" aria-label="Timeline: estimated medication on board, weight and side effects">${g}</svg>`;
   },
