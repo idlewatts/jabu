@@ -1,15 +1,15 @@
 /* Jabu. Palette and layout from the "Jabu" design: deep plum, soft pink, green for ready/progress. */
 @font-face { font-family: "Sora"; font-weight: 100 800; font-display: swap;
   src: url(vendor/sora-var-latin.woff2) format("woff2"); }
-@font-face { font-family: "Bricolage Grotesque"; font-weight: 200 800; font-display: swap;
-  src: url(vendor/bricolage-grotesque-var-latin.woff2) format("woff2"); }
+@font-face { font-family: "Fraunces"; font-weight: 100 900; font-display: swap;
+  src: url(vendor/fraunces-var-latin.woff2) format("woff2"); }
 
 :root {
   --bg: #110A13; --card: #1C1320; --card-hi: #2A1E2E; --line: #2F2434;
   --text: #F2ECF3; --dim: #A896AD; --pri: #E3C6E8; --acc: #B88CC0; --ink: #1D0F20;
   --hero: #3A1840; --hero-line: #4E2556; --green: #8FD3AC; --green-bg: #18382A; --orange: #F2A766; --danger: #F08080;
   --sans: "Sora", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
-  --display: "Bricolage Grotesque", "Sora", ui-sans-serif, system-ui, sans-serif;
+  --display: "Fraunces", ui-serif, Georgia, ui-sans-serif, system-ui, sans-serif;
   --tabbar: 80px;
   color-scheme: dark;
 }
@@ -214,8 +214,6 @@ rect[data-tip]:hover, rect.tipon { stroke: var(--text); stroke-width: 1.5; }
 .hc[data-tip]:hover, .hc.tipon, .dots b:hover, .dots b.tipon { outline: 1.5px solid var(--text); outline-offset: 1px; }
 
 /* display face: headings, the wordmark and big numbers get the characterful one */
-h1, .huge, .bignum, .tile .tv, .s20, .fhead h1, .panel .head h2, .field input.big { font-family: var(--display); }
-.huge { font-weight: 800; letter-spacing: -.04em; }
-.bignum { font-weight: 700; letter-spacing: -.03em; }
+h1, .huge, .bignum, .tile .tv, .s20, .fhead h1, .panel .head h2, .field input.big { font-family: var(--display); font-variation-settings: "SOFT" 100, "WONK" 0; letter-spacing: -.01em; font-weight: 600; }
 h2 { font-size: 14px; letter-spacing: 0; }
 .dosein { margin-top: 10px; } .dosein input { font-size: 20px; font-weight: 700; }

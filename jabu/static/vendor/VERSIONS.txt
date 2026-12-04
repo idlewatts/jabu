@@ -1,2 +1,2 @@
-bricolage-grotesque-var-latin.woff2   @fontsource-variable/bricolage-grotesque 5.3.0   OFL-1.1  (headings, big numbers)
 sora-var-latin.woff2                  @fontsource-variable/sora 5.3.0                    OFL-1.1  (body text)
+fraunces-var-latin.woff2              @fontsource-variable/fraunces 5.3.0 (full axes)  OFL-1.1  (headings, big numbers; SOFT 100 like the wordmark)
