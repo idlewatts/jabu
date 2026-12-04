@@ -217,3 +217,4 @@ rect[data-tip]:hover, rect.tipon { stroke: var(--text); stroke-width: 1.5; }
 h1, .huge, .bignum, .tile .tv, .s20, .fhead h1, .panel .head h2, .field input.big { font-family: var(--display); font-variation-settings: "SOFT" 100, "WONK" 0; letter-spacing: -.01em; font-weight: 600; }
 h2 { font-size: 14px; letter-spacing: 0; }
 .dosein { margin-top: 10px; } .dosein input { font-size: 20px; font-weight: 700; }
+.about { margin: 10px 0 0; font-size: 12px; color: var(--dim); text-align: center; } .about a { color: var(--acc); }

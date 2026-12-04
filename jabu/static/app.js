@@ -827,13 +827,15 @@ function submitShot(form) {
   closeSheet();
   toast(form.dataset.id ? "Updated" : "Shot logged");
 }
+const build = () => { const b = window.JABU_BUILD || ""; return b.startsWith("$") ? "dev" : b; };
 function moreMenu() {
   showSheet(`<div class="panel"><div class="grab"></div>
     <div class="head"><h2>More</h2><button type="button" class="x" data-close aria-label="Close">${icon("close")}</button></div>
     <ul class="menu">
       <li><a href="#history" data-close>${icon("history")}History</a></li>
       <li><a href="#settings" data-close>${icon("settings")}Settings</a></li>
-    </ul></div>`);
+    </ul>
+    <p class="about">Jabu ${esc(build())} · <a href="https://github.com/idlewatts/jabu" target="_blank" rel="noopener">GitHub</a> · MIT</p></div>`);
 }
 
 function syncDose(form, from, v) {
