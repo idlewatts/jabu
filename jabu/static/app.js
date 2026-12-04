@@ -38,7 +38,6 @@ const I = {
   back: '<path d="M15 5l-7 7 7 7"/>',
 };
 const icon = (k) => `<svg class="ni" viewBox="0 0 24 24" aria-hidden="true">${I[k]}</svg>`;
-const LOGO = `<svg width="28" height="28" viewBox="0 0 28 28" aria-hidden="true"><circle cx="14" cy="15" r="11" fill="#8A4592"/><ellipse cx="10" cy="11" rx="3" ry="2" fill="#fff" opacity=".35"/><path d="M11 4.5l3 2 3-2" fill="none" stroke="#8FD3AC" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
 
 // ---------- state ----------
 let S = { user: "", settings: {}, entries: [] };
@@ -297,7 +296,7 @@ const RANGES = [["week", "Week"], ["1m", "1M"], ["3m", "3M"], ["all", "All"]];
 const RANGE_WORDS = { week: "this week", "1m": "past month", "3m": "past 3 months", all: "since start" };
 function viewToday() {
   const ss = shotStatus(), st = settings(), wk = treatmentWeek();
-  const head = `<header class="top"><div class="brand">${LOGO}<span>jabu</span></div>
+  const head = `<header class="top"><div class="brand"><img src="/static/icons/wordmark.svg" alt="jabu" width="73" height="44"></div>
     <div class="topr"><span class="dim s13">${new Date().toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" })}</span>
     <button type="button" class="x" data-more aria-label="Menu">${icon("more")}</button></div></header>`;
   let hero;

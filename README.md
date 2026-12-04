@@ -38,7 +38,7 @@ The manifest is requested with credentials, so installing works behind a cookie-
 ## Stack
 
 Python (Starlette + uvicorn), SQLite (one file in `JABU_DATA`), plain JS with no build step, hand-drawn SVG charts,
-Figtree and Bricolage Grotesque fonts (OFL). Assets are vendored (`jabu/static/vendor/VERSIONS.txt`) and the CSP is strict (`'self'` only).
+Sora and Bricolage Grotesque fonts (wordmark drawn from Fraunces outlines) (OFL). Assets are vendored (`jabu/static/vendor/VERSIONS.txt`) and the CSP is strict (`'self'` only).
 
 ## Weight from Health Connect (via Home Assistant)
 
