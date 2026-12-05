@@ -638,7 +638,7 @@ const CHARTS = {
     const wdr = [...(before ? [before] : []), ...ws, ...(after ? [after] : [])], vd = wdr.map((w) => toUnit(w.data.weight));
     let YB = null;
     if (wdr.length) {
-      const lo = Math.min(...vd), hi = Math.max(...vd), pad = Math.max((hi - lo) * 0.08, 0.6);
+      const lo = Math.min(...vd), hi = Math.max(...vd), pad = Math.max((hi - lo) * 0.08, 1.5); // >= 3 units of range keeps ticks whole numbers that fit the axis
       const ticks = yTicks(lo - pad, hi + pad, 3), y0 = Math.min(lo - pad, ticks[0]), y1 = Math.max(hi + pad, ticks[ticks.length - 1]);
       YB = (val) => B1 - ((val - y0) / (y1 - y0 || 1)) * (B1 - B0);
       for (const tv of ticks) g += `<line x1="${L}" y1="${YB(tv)}" x2="${W - R}" y2="${YB(tv)}" stroke="${C.line}"/>${txt(L - 6, YB(tv) + 3.5, tv, { anchor: "end" })}`;
@@ -648,7 +648,11 @@ const CHARTS = {
       const lw = wdr[wdr.length - 1]; // no weigh-in since: carry the latest forward to today, dashed
       if (t(lw) < nowMs && !after) g += `<path clip-path="url(#plot)" d="M${X(t(lw)).toFixed(1)},${YB(vd[vd.length - 1]).toFixed(1)} H${X(Math.min(nowMs, x1)).toFixed(1)}" stroke="${C.blue}" stroke-width="2" stroke-dasharray="2 4" stroke-linecap="round" opacity=".7"/>`;
       if (ws.length <= 45) g += ws.map((w, i) => `<circle cx="${X(t(w)).toFixed(1)}" cy="${YB(v[i]).toFixed(1)}" r="3" fill="${C.card}" stroke="${C.blue}" stroke-width="1.8"/>`).join("");
-      if (ws.length) { const lx = X(t(ws[ws.length - 1])), ly = YB(v[v.length - 1]); g += `<circle cx="${lx.toFixed(1)}" cy="${ly.toFixed(1)}" r="4.5" fill="${C.blue}"/>` + txt(Math.min(lx, W - R - 20), ly - 9, v[v.length - 1].toFixed(1), { anchor: "middle", weight: 700, fill: C.blue }); }
+      if (ws.length) { const lx = X(t(ws[ws.length - 1])), ly = YB(v[v.length - 1]); g += `<circle cx="${lx.toFixed(1)}" cy="${ly.toFixed(1)}" r="4.5" fill="${C.blue}"/>` + txt(Math.min(Math.max(lx, L + 20), W - R - 20), ly - 9, v[v.length - 1].toFixed(1), { anchor: "middle", weight: 700, fill: C.blue }); }
+      else if (before && !after) { // nothing weighed in this window: mark the carried-forward value as the last weigh-in, dated
+        const ly = YB(vd[vd.length - 1]);
+        g += `<circle cx="${L + 5}" cy="${ly.toFixed(1)}" r="3.5" fill="${C.card}" stroke="${C.blue}" stroke-width="1.8"/>` + txt(L + 13, ly - 8, `Last ${vd[vd.length - 1].toFixed(1)} · ${fmtShort(t(before))}`, { weight: 600, fill: C.blue });
+      }
     } else g += txt((L + W) / 2, (B0 + B1) / 2 + 4, "No weigh-ins yet", { anchor: "middle", size: 11 });
     const wAt = (ms) => { // weight along the drawn line (null outside it)
       if (!wdr.length || ms < t(wdr[0]) - DAY / 2 || ms > t(wdr[wdr.length - 1]) + DAY / 2) return null;
