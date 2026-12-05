@@ -4,12 +4,22 @@ A small, self-hosted tracker for GLP-1 treatment (built around tirzepatide): sho
 It installs as an app on Android/iOS/desktop (PWA) and keeps working offline: entries are saved on the device
 and sync when the server is reachable again.
 
-- **Today**: next shot due (or late), current weight, total lost, estimated medication level, quick log buttons
-  with the next injection site suggested (rotation, never the same spot twice in a row).
-- **Progress**: start / now / lost / pace / weeks to goal, weight chart shaded by dose, a per-dose summary
-  (weeks, weight change, average feeling, most common side effect), side-effect counts, medication level over time.
-- **History**: everything by day; tap to edit or delete.
-- **Settings**: medication, days between shots, units (lb/kg), height (BMI), start and goal weight, CSV export.
+![Jabu: overview, insights and logging a shot](docs/screenshots/jabu.png)
+
+*Screenshots use made-up demo data (`scripts/demo_data.py`).*
+
+Everything is on one scrolling page, with **Shot / Weight / Check-in** buttons along the bottom:
+
+- **Next shot**: days until it's due (or how late it is), dose, the week you're on, on-time streak and the next
+  injection site.
+- **Timeline** (Week / 1M / 3M / All): estimated medication on board drawn shot by shot, weight, and side effects
+  on one shared time axis. Drag across it for values.
+- **Avg loss per week, by dose** and **side effects by day after shot** (a heatmap over your last few shots).
+- **Sites**: six injection sites (your left / your right) with days since last use and the suggested next one;
+  never the same spot twice in a row.
+- **Logging a shot**: pick a dose and get the syringe units for your vial (U-100), or type units and get mg.
+- **History** and **Settings** (medication, days between shots, lb/kg, vial strength, start and goal weight,
+  CSV export) sit in the header menu.
 
 The medication level is an **estimate** from the label pharmacokinetics (half-life about 5 days, peak about 24 h,
 about 80% bioavailable), modelled with one compartment. It's for intuition, not medical advice.
@@ -21,7 +31,7 @@ about 80% bioavailable), modelled with one compartment. It's for intuition, not 
 or for development:
 
     uv venv && uv pip install -e '.[dev]'
-    python scripts/demo_data.py ./demo-data      # optional: 12 weeks of made-up data
+    python scripts/demo_data.py ./demo-data      # optional: ~17 weeks of made-up data
     JABU_DATA=./demo-data .venv/bin/jabu          # http://localhost:8080
     .venv/bin/python -m pytest -q tests
 
